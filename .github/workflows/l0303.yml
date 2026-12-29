@@ -1,0 +1,29 @@
+name: L03-03 actual simulation
+on:
+  push:
+    paths:
+      - 'HRLX_L03_03_GitHub.zip'
+      - '.github/workflows/l0303.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip
+      - run: bash l0303/run-all.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: l0303-results
+          path: |
+            l0303/results.json
+            l0303/comparison.json
+          if-no-files-found: warn
+          retention-days: 7
