@@ -1,0 +1,9 @@
+<!doctype html>
+<script>
+// deterministic island generation (synthetic fixture, not game source)
+globalThis.H={};
+</script>
+<script>
+// game rules. Plain serialisable (synthetic fixture)
+H.Sim={create(seed){return {seed,time:0,bots:[{realm:1,units:[],buildings:[],res:{wood:0}}]};},step(g,dt){g.time+=dt;if(g.time%5===0){g.bots[0].res.wood++;H.Telemetry.record({goal:"fixture",seed:g.seed,time:g.time});}}};
+</script>
