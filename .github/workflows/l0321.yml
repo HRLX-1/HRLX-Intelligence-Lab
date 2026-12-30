@@ -1,0 +1,39 @@
+name: L03-21 resource dispatch diagnosis
+on:
+  push:
+    paths: ['.github/workflows/l0321.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');s=s.replace("mine:'construction'","mine:'disabled'");
+          const anchor="if(target){const next=aiGatherOrder(g,target,u)||(slotResource(target)?alternativeGather(g,u,type,target.id):null);if(next)setTask(u,next);}";
+          assert.equal(s.split(anchor).length,2);
+          s=s.replace(anchor,"if(target){const next=aiGatherOrder(g,target,u)||(slotResource(target)?alternativeGather(g,u,type,target.id):null);if(next)setTask(u,next);if(g.root&&H.DispatchAudit)H.DispatchAudit(g,u,next?'assigned':'noOrder',target);}else if(g.root&&H.DispatchAudit)H.DispatchAudit(g,u,'noCandidate',null);");
+          fs.writeFileSync(f,s);
+          let t=fs.readFileSync('l0304/food-audit.cjs','utf8').replaceAll('86400','28800').replace('i%1200===0','i%120===0');
+          t=t.replace('const previous=new Map()', "const audit={};H.DispatchAudit=(g,u,result,target)=>{const a=audit[g.realm]??={};const k=u.job+':'+result;a[k]=(a[k]||0)+1;};const previous=new Map()");
+          t=t.replace('const snap={time:g.time','const snap={dispatch:audit[b.realm]||{},time:g.time');
+          t=t.replace('events[b.realm]={};','events[b.realm]={};audit[b.realm]={};');
+          fs.writeFileSync('l0304/dispatch-audit.cjs',t);
+          JS
+          set -o pipefail
+          node l0304/dispatch-audit.cjs ${{ matrix.seed }} normal | tee dispatch.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dispatch-${{ matrix.seed }}
+          path: dispatch.jsonl
