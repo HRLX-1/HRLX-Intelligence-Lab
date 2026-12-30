@@ -1,0 +1,34 @@
+name: L03-04B objective tracking
+on:
+  push:
+    paths: ['.github/workflows/l0304b.yml', 'l0304/track.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip
+      - run: node l0304/patch.cjs && node l0304/track.cjs
+      - run: bash l0303/run-all.sh
+      - run: |
+          node - <<'JS'
+          const assert=require('assert/strict'),r=require('./l0303/results.json');
+          for(const run of r.runs){
+            for(const d of run.records){assert.equal(d.objectivePlan.goal,d.goal.id);assert.ok(d.objectivePlan.started<=d.time);assert.ok(d.objectivePlan.actions>=d.objectivePlan.completed);}
+            console.log(run.seed, 'tracked',run.records.length,'completed',run.records.filter(d=>d.objectivePlan.completed>0).length);
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l0304b-results
+          path: |
+            l0303/results.json
+            l0303/comparison.json
+            l0303/simulation.html
+          if-no-files-found: error
