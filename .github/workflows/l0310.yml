@@ -1,0 +1,33 @@
+name: L03-10 food economy diagnosis
+on:
+  push:
+    paths: ['.github/workflows/l0310.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - seed: 17
+            scenario: scarcity
+          - seed: 42
+            scenario: normal
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs
+      - run: |
+          set -o pipefail
+          node l0304/food-audit.cjs ${{ matrix.seed }} ${{ matrix.scenario }} | tee food-audit.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: food-audit-${{ matrix.seed }}
+          path: food-audit.jsonl
