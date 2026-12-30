@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),inspector=require('inspector'),{performance}=require('perf_hooks');
+for(const m of fs.readFileSync('l0303/simulation.html','utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1]))vm.runInThisContext(m[1],{filename:'simulation-engine.js'});
+const S=H.Sim,seed=Number(process.argv[2]),g=S.create(seed),session=new inspector.Session();session.connect();
+const post=(method,params={})=>new Promise((resolve,reject)=>session.post(method,params,(e,r)=>e?reject(e):resolve(r)));
+(async()=>{await post('Profiler.enable');await post('Profiler.setSamplingInterval',{interval:1000});fs.mkdirSync('profiles',{recursive:true});H.Telemetry={enabled:true,record:()=>{}};
+for(let hour=1;hour<=6;hour++){await post('Profiler.start');const start=performance.now();for(let i=0;i<14400;i++){S.step(g,.25);if((i+1)%3600===0)console.log(JSON.stringify({seed,hour,quarter:(i+1)/3600,ms:performance.now()-start,realms:g.bots.map(b=>({units:b.units.length,buildings:b.buildings.length})),memory:process.memoryUsage()}));}
+const {profile}=await post('Profiler.stop');fs.writeFileSync('profiles/'+seed+'-'+hour+'.cpuprofile',JSON.stringify(profile));const top=profile.nodes.map(n=>({fn:n.callFrame.functionName,line:n.callFrame.lineNumber,url:n.callFrame.url,hits:n.hitCount||0})).sort((a,b)=>b.hits-a.hits).slice(0,25);console.log(JSON.stringify({seed,hour,top}));}session.disconnect();})().catch(e=>{console.error(e);process.exitCode=1;});
