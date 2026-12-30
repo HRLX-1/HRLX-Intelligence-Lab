@@ -1,0 +1,41 @@
+name: L03-05 integrated long simulation
+on:
+  push:
+    paths: ['.github/workflows/l0305.yml', 'l0304/long.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: bash l0303/run-all.sh
+  scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {seed: 17, hours: 1, scenario: normal}
+          - {seed: 21, hours: 6, scenario: normal}
+          - {seed: 42, hours: 24, scenario: normal}
+          - {seed: 17, hours: 6, scenario: scarcity}
+          - {seed: 42, hours: 1, scenario: scarcity}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: node l0304/long.cjs ${{ matrix.seed }} ${{ matrix.hours }} ${{ matrix.scenario }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: long-${{ matrix.seed }}-${{ matrix.hours }}-${{ matrix.scenario }}
+          path: long-results/
+          if-no-files-found: error
