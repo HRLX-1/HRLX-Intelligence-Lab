@@ -1,0 +1,27 @@
+name: L03-04 planning audit
+on:
+  push:
+    paths:
+      - '.github/workflows/l0304-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip
+      - run: |
+          grep -nEi 'function .* (goal|plan)|function .*goal|function .*bot|function .*personality|function .*decision|function .*priorit' l0303/simulation.html || true
+          cat l0303/compare.cjs
+          cat l0303/run.cjs
+      - run: bash l0303/run-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planning-baseline
+          path: |
+            l0303/simulation.html
+            l0303/results.json
+            l0303/comparison.json
+          if-no-files-found: error
