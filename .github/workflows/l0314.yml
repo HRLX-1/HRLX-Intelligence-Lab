@@ -1,0 +1,29 @@
+name: L03-14 upgrade deadlock candidate
+on:
+  push:
+    paths: ['.github/workflows/l0314.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node l0304/worker-audit.cjs > worker-state.jsonl
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const rows=fs.readFileSync('worker-state.jsonl','utf8').trim().split('\n').map(JSON.parse);
+          const end=rows.at(-1),before=rows.find(x=>x.time===600);
+          console.log(JSON.stringify({before:before.delivered,end:end.delivered,food:end.food,center:end.buildings.find(b=>b.id===3412),active:end.units.filter(u=>u.task).length}));
+          assert(end.buildings.some(b=>b.id===3412&&b.type!=='tent'&&b.progress>=1),'upgrade did not complete');
+          assert(end.delivered>before.delivered+60,'food production did not recover');
+          JS
+      - run: cd l0303 && bash run-all.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-candidate-state
+          path: worker-state.jsonl
