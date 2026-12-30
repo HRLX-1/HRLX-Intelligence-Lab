@@ -1,0 +1,27 @@
+name: L03-04A economic planning
+on:
+  push:
+    paths: ['l0304/**', '.github/workflows/l0304a.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip
+      - run: node l0304/patch.cjs
+      - run: bash l0303/run-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l0304a-results
+          path: |
+            l0303/results.json
+            l0303/comparison.json
+            l0303/simulation.html
+          if-no-files-found: error
