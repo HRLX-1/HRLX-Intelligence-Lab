@@ -1,0 +1,27 @@
+name: L03-15 integrated recovery validation
+on:
+  push:
+    paths: ['.github/workflows/l0315.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+        scenario: [normal,scarcity]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          set -o pipefail
+          node l0304/food-audit.cjs ${{ matrix.seed }} ${{ matrix.scenario }} | tee recovery.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovery-${{ matrix.seed }}-${{ matrix.scenario }}
+          path: recovery.jsonl
