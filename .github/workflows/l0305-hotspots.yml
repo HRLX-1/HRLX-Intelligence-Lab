@@ -1,0 +1,26 @@
+name: L03-05 hotspot source audit
+on:
+  push:
+    paths: ['.github/workflows/l0305-hotspots.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: |
+          python - <<'PY'
+          import re
+          s=open('l0303/simulation.html').read()
+          for m in re.finditer(r'<script>([\s\S]*?)</script>',s):
+              if 'game rules. Plain serialisable' not in m[1]: continue
+              lines=m[1].splitlines()
+              for a,b in [(110,150),(390,530),(800,880),(1330,1500)]:
+                  for i in range(a-1,min(b,len(lines))): print(f'{i+1}: {lines[i]}')
+              print('CALL SITES')
+              for i,l in enumerate(lines):
+                  if re.search(r'\b(findPath|sorted|aiDiscover|alternativeGather)\(',l): print(f'{i+1}: {l}')
+          PY
