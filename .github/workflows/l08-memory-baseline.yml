@@ -1,0 +1,43 @@
+name: L08-01 world continuity memory baseline
+on:
+  push:
+    paths: ['.github/workflows/l08-memory-baseline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          grep -nE 'function (aiMemory|aiKnowledge|aiEvidence|aiTrack|aiObserve|aiRememberSpatial|serialize|aiDiscover)|objectivePlan|\.pending\.push|\.history\.push|\.events\.push|\.log\.push' l0303/simulation.html
+          cat l0304/food-audit.cjs
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');s=s.replace("mine:'construction'","mine:'disabled'");fs.writeFileSync(f,s);
+          let t=fs.readFileSync('l0304/food-audit.cjs','utf8');
+          const anchor='const snap={time:g.time';
+          assert.equal(t.split(anchor).length,2);
+          t=t.replace(anchor,`const snap={memoryAudit:{process:process.memoryUsage(),aiBytes:Buffer.byteLength(JSON.stringify(b.ai||{})),sections:Object.fromEntries(Object.entries(b.ai||{}).map(([k,v])=>[k,{bytes:Buffer.byteLength(JSON.stringify(v??null)),entries:v&&typeof v==='object'?Object.keys(v).length:0}])),memorySections:Object.fromEntries(Object.entries(b.ai?.memory||{}).map(([k,v])=>[k,{bytes:Buffer.byteLength(JSON.stringify(v??null)),entries:v&&typeof v==='object'?Object.keys(v).length:0}])),knowledgeSections:Object.fromEntries(Object.entries(b.ai?.knowledge||{}).map(([k,v])=>[k,{bytes:Buffer.byteLength(JSON.stringify(v??null)),entries:v&&typeof v==='object'?Object.keys(v).length:0}])),units:b.units.length,buildings:b.buildings.length,elapsedMs:process.uptime()*1000},time:g.time`);
+          fs.writeFileSync('l0304/memory-audit.cjs',t);
+          JS
+          set -o pipefail
+          node l0304/memory-audit.cjs ${{ matrix.seed }} normal | tee memory.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-${{ matrix.seed }}
+          path: memory.jsonl
