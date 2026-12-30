@@ -1,0 +1,36 @@
+name: L03-19 economic activity diagnosis
+on:
+  push:
+    paths: ['.github/workflows/l0319.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');s=s.replace("mine:'construction'","mine:'disabled'");fs.writeFileSync(f,s);
+          const p='l0304/food-audit.cjs';let t=fs.readFileSync(p,'utf8');
+          t=t.replaceAll('86400','28800').replace('i%1200===0','i%120===0');
+          const anchor='const snap={time:g.time';
+          assert.equal(t.split(anchor).length,2);
+          t=t.replace(anchor,"const activity={};for(const u of b.units){const k=(u.job||'none')+':'+(u.resting?'resting':u.hold?'hold':u.task?.t||'awakeIdle');activity[k]=(activity[k]||0)+1;}const snap={activity,civilians:b.civilians,resources:{...b.res},time:g.time");
+          fs.writeFileSync('l0304/activity-audit.cjs',t);
+          JS
+          set -o pipefail
+          node l0304/activity-audit.cjs ${{ matrix.seed }} normal | tee activity.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: activity-${{ matrix.seed }}
+          path: activity.jsonl
