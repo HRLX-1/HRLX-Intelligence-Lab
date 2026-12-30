@@ -1,0 +1,25 @@
+name: L03-22 gather routing source diagnosis
+on:
+  push:
+    paths: ['.github/workflows/l0322.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          python3 - <<'PY'
+          import re
+          s=open('l0303/simulation.html').read().splitlines()
+          names=r'function (gatherOrder|alternativeGather|gatherSlots|slotResource|aiGatherOrder|planningWalk|planningUnits|gatherTask|approach|stepUnit|aiResourceCandidates|aiKnowsNode|setJobCounts|botThink)\b'
+          for i,line in enumerate(s):
+              if re.search(names,line):
+                  print('\n---',i+1,'---')
+                  for j in range(i,min(i+85,len(s))):
+                      print(f'{j+1}: {s[j]}')
+          PY
+      - run: cd l0303 && bash run-all.sh
