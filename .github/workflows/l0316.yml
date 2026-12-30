@@ -1,0 +1,24 @@
+name: L03-16 construction and economy source audit
+on:
+  push:
+    paths: ['.github/workflows/l0316.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          python - <<'PY'
+          import re
+          s=open('l0303/simulation.html').read().splitlines()
+          keys=r'function (botSite|botNeeds|botThink|aiPlanOptions|place|buildWorkSlot|buildingWorkCells|stepUnit|economyTick|trade|pay|train|stepServices|stepCivilians|setJobCounts|workerStats|canGather|stepBuilding|aiTrack)\b'
+          ranges=set()
+          for i,l in enumerate(s):
+              if re.search(keys,l): ranges.update(range(i,min(len(s),i+100)))
+              if re.search(r'res\.food|res\[.*\]\s*[-+]=|dropId|upgradingFrom|type===.mine.',l): ranges.update(range(max(0,i-3),min(len(s),i+4)))
+          for i in sorted(ranges): print(f'{i+1}: {s[i]}')
+          PY
