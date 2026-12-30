@@ -1,0 +1,27 @@
+name: L03-05 CPU diagnostics
+on:
+  push:
+    paths: ['.github/workflows/l0305-profile.yml','l0304/profile.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: node l0304/profile.cjs ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-profile-${{ matrix.seed }}
+          path: profiles/
