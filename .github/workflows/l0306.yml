@@ -1,0 +1,36 @@
+name: L03-06 performance equivalence
+on:
+  push:
+    paths: ['.github/workflows/l0306.yml','l0304/optimize.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  equivalence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: bash l0303/run-all.sh && cp l0303/comparison.json baseline.json
+      - run: node l0304/long.cjs 42 1 normal && mv long-results baseline-long
+      - run: node l0304/optimize.cjs && bash l0303/run-all.sh && cmp baseline.json l0303/comparison.json
+      - run: node l0304/long.cjs 42 1 normal
+      - run: |
+          node - <<'JS'
+          const assert=require('assert/strict'),a=require('./baseline-long/42-1-normal.json'),b=require('./long-results/42-1-normal.json');
+          assert.deepEqual(a.stats,b.stats);assert.deepEqual(a.samples,b.samples);
+          console.log(JSON.stringify({baselineMs:a.ms,optimizedMs:b.ms,speedup:a.ms/b.ms,baselineMemory:a.memory,optimizedMemory:b.memory}));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-equivalence
+          path: |
+            baseline-long/
+            long-results/
+            l0303/comparison.json
+            l0303/simulation.html
