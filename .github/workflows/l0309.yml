@@ -1,0 +1,41 @@
+name: L03-09 discovery performance equivalence
+on:
+  push:
+    paths: ['.github/workflows/l0309.yml','l0304/optimize-discovery.cjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs
+      - run: node l0304/optimize-path.cjs && cp l0303/simulation.html baseline.html && node l0304/optimize-discovery.cjs && cp l0303/simulation.html optimized.html
+      - run: bash l0303/run-all.sh
+      - run: |
+          for variant in baseline optimized optimized baseline; do
+            cp "$variant.html" l0303/simulation.html
+            node l0304/long.cjs ${{ matrix.seed }} 1 normal
+            mkdir -p "bench/$variant"
+            cp long-results/*.json "bench/$variant/$(ls "bench/$variant" | wc -l).json"
+          done
+      - run: |
+          node - <<'JS'
+          const a=require('assert/strict'),fs=require('fs');const read=v=>fs.readdirSync('bench/'+v).map(f=>JSON.parse(fs.readFileSync('bench/'+v+'/'+f)));
+          const b=read('baseline'),o=read('optimized');for(const r of [...b,...o]){a.deepEqual(r.stats,b[0].stats);a.deepEqual(r.samples,b[0].samples);}
+          console.log(JSON.stringify({baseline:b.map(r=>r.ms),optimized:o.map(r=>r.ms)}));
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: discovery-bench-${{ matrix.seed }}
+          path: bench/
