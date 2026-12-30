@@ -1,0 +1,21 @@
+name: L03-12 worker state reproduction
+on:
+  push:
+    paths: ['.github/workflows/l0312.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs
+      - run: |
+          set -o pipefail
+          node l0304/worker-audit.cjs | tee worker-state.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker-state
+          path: worker-state.jsonl
