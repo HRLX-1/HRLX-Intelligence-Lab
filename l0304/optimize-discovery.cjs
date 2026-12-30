@@ -1,0 +1,4 @@
+const fs=require('fs'),assert=require('assert/strict');const f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');function rep(a,b){assert.equal(s.split(a).length,2,a);s=s.replace(a,b);}
+rep("const memory=aiKnowledge(g),spatial=memory.spatial, seen=new Set();let changed=false;","const memory=aiKnowledge(g),spatial=memory.spatial, seen=new Set(), origins=new Set();let changed=false;");
+rep("for(const o of observers){\n      for(let z=Math.max(0,Math.ceil(o.z-14-.5));","for(const o of observers){\n      const key=o.x+','+o.z;if(origins.has(key))continue;origins.add(key);\n      for(let z=Math.max(0,Math.ceil(o.z-14-.5));");
+fs.writeFileSync(f,s);
