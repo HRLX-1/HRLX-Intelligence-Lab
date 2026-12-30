@@ -1,0 +1,3 @@
+const fs=require('fs'),assert=require('assert/strict');const f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');function rep(a,b){assert.equal(s.split(a).length,2,a);s=s.replace(a,b);}
+rep("for(const b of candidates){for(const p of farmPositions(g,b)){const idx=farmPositions(g,b).findIndex(q=>q.x===p.x&&q.z===p.z);if(farmWorkers(g,b).some(v=>v!==u&&farmTask(v)?.workSlot===idx))continue;","for(const b of candidates){const positions=farmPositions(g,b),occupied=new Set(farmWorkers(g,b).filter(v=>v!==u).map(v=>farmTask(v)?.workSlot));for(const p of positions){const idx=positions.findIndex(q=>q.x===p.x&&q.z===p.z);if(occupied.has(idx))continue;");
+fs.writeFileSync(f,s);
