@@ -1,0 +1,27 @@
+name: L03-11 worker inactivity diagnosis
+on:
+  push:
+    paths: ['.github/workflows/l0311.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs
+      - run: |
+          python - <<'PY'
+          import re
+          s=open('l0303/simulation.html').read()
+          for m in re.finditer(r'<script>([\s\S]*?)</script>',s):
+              if 'game rules. Plain serialisable' not in m[1]: continue
+              lines=m[1].splitlines()
+              keys=r'function (upgrade|stepUnit|economyTick|dayPhase|step|setJobCounts|buildWorkSlot|chooseFarm|aiObserve|aiTrack|night|rest)\b|jobsEnabled|nightWork|\.resting\s*=|\.hold\s*=|\.sleeping\s*='
+              selected=set()
+              for i,l in enumerate(lines):
+                  if re.search(keys,l):
+                      selected.update(range(max(0,i-5),min(len(lines),i+65 if 'function ' in l else i+8)))
+              for i in sorted(selected): print(f'{i+1}: {lines[i]}')
+          PY
