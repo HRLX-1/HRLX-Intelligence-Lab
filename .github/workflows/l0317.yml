@@ -1,0 +1,36 @@
+name: L03-17 mine identity candidate
+on:
+  push:
+    paths: ['.github/workflows/l0317.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict'),f='l0303/simulation.html';
+          let s=fs.readFileSync(f,'utf8');
+          const old="if(e.kind==='building'&&e.type==='mine')e.type='lumber';";
+          assert.equal(s.split(old).length,2);
+          s=s.replace(old,'');
+          fs.writeFileSync(f,s);
+          JS
+          node l0304/worker-audit.cjs > mine-audit.jsonl
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict');
+          const rows=fs.readFileSync('mine-audit.jsonl','utf8').trim().split('\n').map(JSON.parse);
+          const end=rows.at(-1);
+          console.log(JSON.stringify({end, mines:rows.flatMap(r=>r.buildings||[]).filter(b=>b.type==='mine').length}));
+          assert(end.buildings.some(b=>b.id===3412&&b.progress>=1));
+          JS
+      - run: cd l0303 && bash run-all.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mine-audit
+          path: mine-audit.jsonl
