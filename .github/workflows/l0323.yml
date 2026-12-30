@@ -1,0 +1,43 @@
+name: L03-23 stone search comparison
+on:
+  push:
+    paths: ['.github/workflows/l0323.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+        variant: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict'),f='l0303/simulation.html';let s=fs.readFileSync(f,'utf8');
+          s=s.replace("mine:'construction'","mine:'disabled'");
+          if('${{ matrix.variant }}'==='candidate'){
+            const a="(['tree','gold','iron'].includes(type)||distTo(u.x,u.z,n)<32)";
+            assert.equal(s.split(a).length,2);
+            s=s.replace(a,"(['tree','gold','iron','stone'].includes(type)||distTo(u.x,u.z,n)<32)");
+            const b="max=type==='tree'?N*Math.SQRT2:32";
+            assert.equal(s.split(b).length,2);
+            s=s.replace(b,"max=['tree','stone'].includes(type)?N*Math.SQRT2:32");
+          }
+          fs.writeFileSync(f,s);
+          let t=fs.readFileSync('l0304/food-audit.cjs','utf8').replaceAll('86400','28800').replace('i%1200===0','i%120===0');
+          t=t.replace('const snap={time:g.time',"const snap={stoneDelivered:b.delivered.stone,resources:{...b.res},awakeStoneIdle:b.units.filter(u=>u.job==='stone'&&!u.resting&&!u.task).length,time:g.time");
+          fs.writeFileSync('l0304/range-audit.cjs',t);
+          JS
+          set -o pipefail
+          time node l0304/range-audit.cjs ${{ matrix.seed }} normal | tee range.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: range-${{ matrix.seed }}-${{ matrix.variant }}
+          path: range.jsonl
