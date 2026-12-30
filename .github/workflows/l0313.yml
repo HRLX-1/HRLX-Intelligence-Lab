@@ -1,0 +1,45 @@
+name: L03-13 upgrade dispatch root cause
+on:
+  push:
+    paths: ['.github/workflows/l0313.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs
+      - run: |
+          python - <<'PY'
+          import re
+          p='l0303/simulation.html'
+          s=open(p).read()
+          keys=r'function (planningPath|findPath|buildWorkSlot|aiRememberSpatial|aiDiscover|aiGatherOrder|aiResourceCandidates|aiKnowsNode|aiExplore|aiMemory|stamp|center|passable|workerStats|stepRealm|setTask|aiPlanningMap)\b'
+          lines=s.splitlines()
+          for i,l in enumerate(lines):
+              if re.search(keys,l):
+                  print('\n'.join(f'{j+1}: {lines[j]}' for j in range(i,min(len(lines),i+45))))
+          # Instrument only the reproduction copy, without changing decisions.
+          marker='function economyTick(g){'
+          assert s.count(marker)==1
+          s=s.replace(marker,marker+'''
+          if(g.realm===1 && g.time>=590 && g.time<=700 && Math.floor(g.time)%5===0 && g._traceSecond!==Math.floor(g.time)){
+            g._traceSecond=Math.floor(g.time);
+            const workers=g.units.filter(u=>u.type==='villager');
+            const b=g.buildings.find(b=>b.progress<1);
+            console.log(JSON.stringify({trace:g.time,center:g.buildings.filter(b=>CENTERS.includes(b.type)).map(b=>({id:b.id,type:b.type,progress:b.progress})),workers:workers.map(u=>({id:u.id,x:u.x,z:u.z,job:u.job,task:u.task,carry:u.carry,resting:u.resting})),build:b&&{id:b.id,slots:workers.filter(u=>u.job==='build').map(u=>buildWorkSlot(g,b,u))}}));
+          }
+          ''')
+          # Avoid invoking potentially stateful slot search in diagnostic.
+          s=s.replace('slots:workers.filter(u=>u.job===\'build\').map(u=>buildWorkSlot(g,b,u))','progress:b.progress')
+          open(p,'w').write(s)
+          PY
+          node l0304/worker-audit.cjs > trace.jsonl
+          grep '"trace":' trace.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upgrade-trace
+          path: trace.jsonl
