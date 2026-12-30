@@ -1,0 +1,33 @@
+name: L03-18 economy without mine construction
+on:
+  push:
+    paths: ['.github/workflows/l0318.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          node - <<'JS'
+          const fs=require('fs'),assert=require('assert/strict'),f='l0303/simulation.html';
+          let s=fs.readFileSync(f,'utf8');
+          const old="mine:'construction'";
+          assert.equal(s.split(old).length,2);
+          s=s.replace(old,"mine:'disabled'");
+          fs.writeFileSync(f,s);
+          JS
+          set -o pipefail
+          node l0304/food-audit.cjs ${{ matrix.seed }} normal | tee economy.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economy-no-mine-${{ matrix.seed }}
+          path: economy.jsonl
