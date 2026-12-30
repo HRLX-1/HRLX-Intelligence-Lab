@@ -1,0 +1,14 @@
+name: L03-04 planner source
+on:
+  push:
+    paths: ['.github/workflows/l0304-source.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip
+      - run: sed -n '1540,1900p' l0303/simulation.html
