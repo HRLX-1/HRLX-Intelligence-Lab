@@ -3,14 +3,15 @@
 
 
 ## الخلاصة بالعربية
-المرشح المقترح للمختبر هو L08-25، ويجمع تحسينات الذاكرة والفهرسة والحساب المتكرر مع تعديل الحجر وإصلاح الوصول اللذين وافق عليهما المالك. احتُفظ بـ L08-24 والنسخ السابقة للتراجع. اختبارات الأداء المقارنة على ثلاثة عوالم أثبتت تطابق جميع القرارات والحفظ، مع تحسن زمن تنفيذ الخطوات 4.2–15.3% في L08-25، وزيادة ذاكرة العملية الكلية RSS 2–7.5%، لذلك لم ندّع تحسن حرارة الهاتف. البديل L08-27 أبطأ ولم يُعتمد. نجح التوسع النهائي من 256 عاملاً إلى 270 وحدة و115 مبنى مع 480 قراراً و11 نقطة مطابقة؛ كان زمن التنفيذ أعلى بحوالي 2% من L08-24 في هذا الحجم. اختبار الاستمرارية النهائي لا يزال جارياً؛ لم يمس المستودع مشروع اللعبة الرئيسي ولم تُختبر أجهزة المستخدم. النتائج الاقتصادية المختلفة طبيعية أحياناً، وليست فشلاً تلقائياً للذكاء.
+المرشح المعتمد للمختبر هو L08-30 بعد موافقة المالك على تحسين اختيار المخازن؛ والنسخة السابقة L08-25، ويجمع تحسينات الذاكرة والفهرسة والحساب المتكرر مع تعديل الحجر وإصلاح الوصول اللذين وافق عليهما المالك. احتُفظ بـ L08-24 والنسخ السابقة للتراجع. اختبارات الأداء المقارنة على ثلاثة عوالم أثبتت تطابق جميع القرارات والحفظ، مع تحسن زمن تنفيذ الخطوات 4.2–15.3% في L08-25، وزيادة ذاكرة العملية الكلية RSS 2–7.5%، لذلك لم ندّع تحسن حرارة الهاتف. البديل L08-27 أبطأ ولم يُعتمد. نجح التوسع النهائي من 256 عاملاً إلى 270 وحدة و115 مبنى مع 480 قراراً و11 نقطة مطابقة؛ كان زمن التنفيذ أعلى بحوالي 2% من L08-24 في هذا الحجم. اختبار الاستمرارية النهائي لا يزال جارياً؛ لم يمس المستودع مشروع اللعبة الرئيسي ولم تُختبر أجهزة المستخدم. النتائج الاقتصادية المختلفة طبيعية أحياناً، وليست فشلاً تلقائياً للذكاء.
 
 ## Candidate and rollback
 - Original reference SHA-256: `1e8da354706c9c6c7843166f932ca4a696ceedf50e4f267686b8e7a4bd1f937d`.
 - L08-12 pre-rule optimization: `77b84790b8133555d315dcf3c92a7ee882aafc80bc0399d6904fd83cc4ac6f4e`. Preserved as exact-behavior control.
 - L08-16 stone fallback approved by owner for laboratory only: `bf72503c8a4a1035412f739a9cd31fad8d44730715e8d17f2a35456311122aee`.
 - L08-24 owner-approved combined stone/site candidate: `a70687d551ac6a73f8e8af480b3c8850afb282ede8b6d5a5cc4003faf8b43cb0`. Rollback candidate.
-- **Nominated candidate L08-25**: `fcab34595625f65a762bc1fb09f13182f974929d3c9c930fe965de6b7a18dfb3`. L08-28 validates the cumulative result. All reconstruction patches retained in versioned workflows; no full game source included here.
+- **Previous nominated candidate L08-25 (rollback)**: `fcab34595625f65a762bc1fb09f13182f974929d3c9c930fe965de6b7a18dfb3`. L08-28 validates the cumulative result. All reconstruction patches retained in versioned workflows; no full game source included here.
+- **Owner-approved nominated L08-30 candidate**: `d53a6cf3cc508dc4efcd88f1fd3165dc401bb56ba6e790c260fd36720ea6b881`. Lab-only approval received 09:14 Bahrain; L08-31 validates cumulative result. Preserve L08-25 for rollback.
 - L08-27 alternate `ee7b86e34dbba56d357e19f0cc54a5bb7b715400b2681cb9829808c8ed71511d`: HOLD, not adopted.
 
 ## Verified results (read actual logs, not just Actions status)
@@ -34,7 +35,8 @@
 | L08-26 | Local read-only audit: 4 worker-time probes for two residual mine samples, seed 21 realm 2, free physical edges present but disconnected, no A*–flood disagreement, 121 save hashes invariant. Initiating cause not established; no new rule. | Local evidence; summary only |
 | L08-27 | Lazy alternative: 5,040 decisions/45 checkpoints exact, but +4.1–5.9% step time vs L08-25 and mixed RSS. HOLD; no adoption. | [L08-27](https://github.com/HRLX-1/HRLX-Intelligence-Lab/actions/runs/52905300444) |
 | L08-29 | Read-only 4200s audit exact to L25: 61 depots, 38 zero immediate marginal haul-distance improvement, 2280 wood; some later served workers, 5 mature zero-gain unused. No blanket waste. | Local audit |
-| L08-30 | Experimental known-active-resource site utility without caps: 189→43 starts, zero immediate gain 122→0, food delivered +3.09%, wood −9.56%, stone −1.45%, food-zero duration +21.45%. Mixed economic outcomes; owner decision pending, not adopted. | [L08-30](https://github.com/HRLX-1/HRLX-Intelligence-Lab/actions/runs/52909673592) |
+| L08-30 | Experimental known-active-resource site utility without caps: 189→43 starts, zero immediate gain 122→0, food delivered +3.09%, wood −9.56%, stone −1.45%, food-zero duration +21.45%. Mixed economic outcomes; owner approved lab-only at 09:14 Bahrain; extended validation L08-31 running. | [L08-30](https://github.com/HRLX-1/HRLX-Intelligence-Lab/actions/runs/52909673592) |
+| L08-31 | Owner-approved cumulative storage utility candidate. Local 4,200s matches L30 aggregate and then 600s chain continuation + replays PASS; 4×12 scale restore/replay PASS. Hosted 6h segmented continuation plus 8×32 scale in progress. | [L08-31](https://github.com/HRLX-1/HRLX-Intelligence-Lab/actions/runs/52914784764) |
 | L08-28 | Nominated candidate: 6h continuation with prior 4200s exact reference + 8 kingdoms/256-worker 300s paired scale. Scale completed: 480 decisions, 11 exact checks, full semantic restore; 270 units and 115 buildings. Step 136080→138836ms (+2.0%), heap+arrays 26.55MB essentially unchanged, RSS 306.14→311.02MB (+1.6%). First 3h verified, first 15 reference points exact, 4,320 decisions and 37 points, semantic restore/replay PASS. Second segment running. | [L08-28](https://github.com/HRLX-1/HRLX-Intelligence-Lab/actions/runs/52905843938) |
 
 ## L08-25 paired measurements (4200 simulation seconds, same runner)
@@ -51,8 +53,11 @@ A: ruler decision; B: game implementation; C: integration; D: test environment/h
 
 ## Remaining gate
 - L08-14 complete: seed 42 independently compared, 73/73 exact (all 3 seeds complete).
-- L08-22 complete, all segment boundaries match. Inspect final L08-28 candidate continuation; L08-30 decision pending.
+- L08-22 complete, all segment boundaries match. Inspect final L08-28 candidate continuation; L08-30 approved, L08-31 validation in progress.
 - Reconcile any actual failures, record final decision. Device performance, thermal behavior and integration remain unverified; owner approval is required before modifying the main game.
 
 ### L08-30 tradeoff (six realms, 4200 simulated seconds each)
-Ranking legal existing candidate sites by estimated known active haul-distance benefit (original score breaks ties, including zero) reduced starts 189→43; wood cost 11,340→2,580; 31→3 mature unused depots. Final units 255→227, buildings 342→200, food stock +1.99%, wood stock +5.09%, stone stock +100.26%. Duration with food empty rose 2,518→3,058 seconds across realms, not a blanket economic improvement. All 36 controlled checks per seed and existing regressions PASS; restore and audit invariants checked, no intended decision parity with a different ranking. Owner approval requested; current nominated L08-25 unchanged until explicit decision. Experimental source `d53a6cf3cc508dc4efcd88f1fd3165dc401bb56ba6e790c260fd36720ea6b881`. No change to game rules, no arbitrary cap, no hidden data, no forced survival.
+Ranking legal existing candidate sites by estimated known active haul-distance benefit (original score breaks ties, including zero) reduced starts 189→43; wood cost 11,340→2,580; 31→3 mature unused depots. Final units 255→227, buildings 342→200, food stock +1.99%, wood stock +5.09%, stone stock +100.26%. Duration with food empty rose 2,518→3,058 seconds across realms, not a blanket economic improvement. All 36 controlled checks per seed and existing regressions PASS; restore and audit invariants checked, no intended decision parity with a different ranking. Owner approved the L08-30 ranking inside the lab only at 09:14 Bahrain. L08-25 remains the rollback; L08-31 extended validation in progress. Experimental source `d53a6cf3cc508dc4efcd88f1fd3165dc401bb56ba6e790c260fd36720ea6b881`. No change to game rules, no arbitrary cap, no hidden data, no forced survival.
+
+### قرار اعتماد المخازن (09:14 البحرين)
+اعتمد المالك اختيار الموقع حسب الفائدة في المختبر فقط، مع بقاء حرية الحاكم وعدم فرض حد على عدد المخازن أو نجاح الممالك. بدأ اختبار L08-31 للمرشح الموحّد بعد الموافقة. لا دمج مع اللعبة ولا ادعاء اختبار على الآيفون أو الآيباد.
