@@ -1,0 +1,27 @@
+name: L08-02 spatial memory and resource cost audit
+on:
+  push:
+    paths: ['.github/workflows/l08-memory-source.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          python3 - <<'PY'
+          import re
+          s=open('l0303/simulation.html').read().splitlines()
+          for i,l in enumerate(s):
+              if re.search(r'function (aiKnowledge|aiRememberSpatial|aiDiscover|aiResourceCandidates|aiGatherOrder|gatherSlot|alternativeGather|serialize|deserialize|planningWalk|planningPath|aiMemory|aiEvidence|aiObserve)\b',l):
+                  print('\n---',i+1,'---')
+                  for j in range(i,min(i+65,len(s))): print(f'{j+1}: {s[j]}')
+          print('\n--- spatial references ---')
+          for i,l in enumerate(s):
+              if re.search(r'\.spatial\b|\.resources\b|\.routeRevision\b',l): print(f'{i+1}: {l}')
+          PY
+          cat l0304/food-audit.cjs
+      - run: cd l0303 && bash run-all.sh
