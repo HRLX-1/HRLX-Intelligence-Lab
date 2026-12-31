@@ -1,0 +1,42 @@
+name: L08-03 lossless typed spatial prototype
+on:
+  push:
+    paths: ['.github/workflows/l0803-packed-spatial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          cat > l0303/packed-prototype.cjs <<'JS'
+          const assert=require('node:assert/strict'),{performance,PerformanceObserver}=require('node:perf_hooks'),v8=require('node:v8'),zlib=require('node:zlib');
+          class Packed {
+            constructor(n){this.n=n;this.flags=new Uint8Array(n*n);this.gate=new Uint8Array(n*n);this.height=new Float64Array(n*n);this.seenAt=new Float64Array(n*n);}
+            put(i,v){assert.equal(v.x,i%this.n);assert.equal(v.z,Math.floor(i/this.n));assert.equal(v.source,'local_observation');assert.ok(Number.isInteger(v.gate)&&v.gate>=0&&v.gate<=255);this.flags[i]=8|(+v.water)|(+v.road<<1)|(+v.solid<<2);this.gate[i]=v.gate;this.height[i]=v.height;this.seenAt[i]=v.seenAt;}
+            get(i){const f=this.flags[i];if(!(f&8))return undefined;return {x:i%this.n,z:Math.floor(i/this.n),water:!!(f&1),road:!!(f&2),solid:!!(f&4),gate:this.gate[i],height:this.height[i],seenAt:this.seenAt[i],source:'local_observation'};}
+            export(){const o={};for(let i=0;i<this.flags.length;i++)if(this.flags[i]&8)o[i]=this.get(i);return o;}
+            static load(n,o){const p=new Packed(n);for(const [i,v] of Object.entries(o))p.put(+i,v);return p;}
+            bytes(){return this.flags.byteLength+this.gate.byteLength+this.height.byteLength+this.seenAt.byteLength;}
+          }
+          const gc=[];new PerformanceObserver(list=>{for(const e of list.getEntries())gc.push(e.duration)}).observe({entryTypes:['gc']});
+          const n=128;
+          for(const count of [686,4065,7459,13931,15723]){
+            const original={};for(let j=0;j<count;j++){const i=(j*7919)%(n*n);original[i]={x:i%n,z:Math.floor(i/n),water:j%7===0,road:j%11===0,solid:j%5===0,gate:j%4,height:Math.sin(j)*123.456789,seenAt:j*.25,source:'local_observation'};}
+            const p=Packed.load(n,original),q=Packed.load(n,JSON.parse(JSON.stringify(p.export())));
+            assert.deepEqual(p.export(),original);assert.deepEqual(q.export(),original);
+            const other=new Packed(n),i=+Object.keys(original)[0];assert.equal(other.get(i),undefined);const changed={...original[i],road:!original[i].road,seenAt:21600};other.put(i,changed);assert.deepEqual(p.get(i),original[i]);
+            const keys=Object.keys(original).map(Number);let sum=0;const times={};
+            for(const [name,read] of [['object',i=>original[i]],['packed',i=>p.get(i)]]){const samples=[];for(let k=0;k<10;k++){const t=performance.now();for(let j=0;j<100000;j++){const v=read(keys[j%keys.length]);sum+=v.height;}samples.push(performance.now()-t);}times[name]={mean:samples.reduce((a,b)=>a+b,0)/samples.length,max:Math.max(...samples)};}
+            const json=JSON.stringify(original);console.log(JSON.stringify({count,objectJsonBytes:Buffer.byteLength(json),packedBufferBytes:p.bytes(),legacyJsonBytes:Buffer.byteLength(JSON.stringify(p.export())),gzipBytes:zlib.gzipSync(json).length,times,sum,process:process.memoryUsage()}));
+          }
+          setImmediate(()=>console.log(JSON.stringify({gcEvents:gc.length,gcMs:gc.reduce((a,b)=>a+b,0),heap:v8.getHeapStatistics()})));
+          JS
+          node --expose-gc l0303/packed-prototype.cjs | tee packed-results.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packed-prototype
+          path: packed-results.jsonl
