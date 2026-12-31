@@ -1,0 +1,144 @@
+# L08-06: isolated packed-engine parity candidate, not approved production.
+# L08-05 (52876571837) confirmed 54 passes and ~49-77% faster combined queries on three actual
+# snapshots. Retained memory deltas are noisy; backing buffers 65536,69632,102400 bytes.
+# Candidate changes only the unpacked lab simulation in CI. Existing canonical simulation remains untouched.
+# Preserve old object/JSON interface, exact sorted cell enumeration and fallback for nonstandard records.
+# Route hot fields captured once, observation values updated in place, exploration only reads known land.
+# Initial facade-only local run ~30% slower, direct route and frontier follow-up gave ~4% and ~0.6%
+# speedup in one seed at 120 seconds; both paths had identical decision and world save hashes.
+# Baseline immediate save/restore at 60 s changed byte order but zero semantic field differences;
+# compare restored baseline vs restored candidate and knowledge before/after, not arbitrary byte ordering.
+# Test from identical seeds, with/without saved-state reload, all 60s checkpoints and decision hashes.
+# No device claim, no strategy or game-rule changes, no private source artifacts.
+name: L08-06 integrated lab spatial parity
+on:
+  push:
+    paths: ['.github/workflows/l0806-spatial-parity.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          set -o pipefail
+          mkdir -p l0806
+          cat > l0806/packed.cjs <<'HRLX_PACKED'
+          class DirectSpatial{
+           constructor(n,chunk=16){if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(chunk)||chunk<1)throw Error("dimensions");this.n=n;this.chunk=chunk;this.cols=Math.ceil(n/chunk);this.hot=new Uint16Array(n*n);this.pages=[];this.pageCount=0;}
+           put(i,v){if(!Number.isInteger(i)||i<0||i>=this.hot.length||v.x!==i%this.n||v.z!==Math.floor(i/this.n)||v.source!=="local_observation"||Object.keys(v).length!==9||!["water","road","solid"].every(k=>typeof v[k]==="boolean")||!Number.isInteger(v.gate)||v.gate<0||v.gate>255||!Number.isFinite(v.height)||!Number.isFinite(v.seenAt))throw Error("invalid spatial record");
+           const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,key=Math.floor(z/c)*this.cols+Math.floor(x/c),j=((z%c)*c+x%c)*2;let page=this.pages[key];if(!page){page=new Float64Array(c*c*2);this.pages[key]=page;this.pageCount++}
+           page[j]=v.height;page[j+1]=v.seenAt;this.hot[i]=8|(+v.water)|(+v.road<<1)|(+v.solid<<2)|(v.gate<<4);
+           }
+           get(i){const h=this.hot[i]||0;if(!(h&8))return undefined;const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,page=this.pages[Math.floor(z/c)*this.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;return {x,z,water:!!(h&1),road:!!(h&2),solid:!!(h&4),gate:h>>>4,height:page[j],seenAt:page[j+1],source:"local_observation"}}
+           walkable(i,realm){const h=this.hot[i]||0,g=h>>>4;return !(h&5)&&(!g||g===realm+1)}
+           road(i){return !!(this.hot[i]&2)}
+           query(i,realm){const h=this.hot[i]||0,g=h>>>4;return ((!(h&5)&&(!g||g===realm+1))?1:0)+(h&2)}
+           export(){const o={};for(let i=0;i<this.hot.length;i++)if(this.hot[i]&8)o[i]=this.get(i);return o}
+           static load(n,o,chunk){const p=new DirectSpatial(n,chunk);for(const [i,v] of Object.entries(o))p.put(+i,v);return p}
+           bytes(){return this.hot.byteLength+this.pageCount*this.chunk*this.chunk*16}
+          }
+          HRLX_PACKED
+          cat > l0806/patch.cjs <<'HRLX_PATCH'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const original=fs.readFileSync('l0303/simulation.html','utf8');let s=original;
+          const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor missing/ambiguous: '+a.slice(0,120));s=s.replace(a,b)};
+          const implementation=fs.readFileSync('l0806/packed.cjs','utf8');
+          const compat=`
+            const packedStores=new WeakMap();
+            function cellKey(k){if(typeof k!=='string'||!/^\\d+$/.test(k))return -1;const i=Number(k);return Number.isInteger(i)&&i>=0&&i<N*N&&String(i)===k?i:-1;}
+            function spatialFacade(initial){
+              const p=new DirectSpatial(N,16),raw={};
+              const put=(key,v)=>{const i=cellKey(key);if(i<0){raw[key]=v;return true;}try{p.put(i,v);delete raw[key];}catch{p.hot[i]=0;raw[key]=v;}return true;};
+              const proxy=new Proxy(raw,{
+                get(t,k){const i=cellKey(k);return i>=0&&!Object.prototype.hasOwnProperty.call(t,k)?p.get(i):Reflect.get(t,k);},
+                set(t,k,v){return put(k,v);},
+                deleteProperty(t,k){const i=cellKey(k);if(i>=0)p.hot[i]=0;return Reflect.deleteProperty(t,k);},
+                ownKeys(t){const keys=new Set(Reflect.ownKeys(t));for(let i=0;i<p.hot.length;i++)if(p.hot[i]&8)keys.add(String(i));return [...keys].sort((a,b)=>{const x=cellKey(a),y=cellKey(b);return x<0?y<0?0:1:y<0?-1:x-y;});},
+                getOwnPropertyDescriptor(t,k){const d=Reflect.getOwnPropertyDescriptor(t,k);if(d)return d;const i=cellKey(k);if(i>=0&&(p.hot[i]&8))return {configurable:true,enumerable:true,writable:true,value:p.get(i)};}
+              });
+              for(const [k,v] of Object.entries(initial||{}))put(k,v);
+              packedStores.set(proxy,{p,raw});return proxy;
+            }
+            function* spatialLand(hot){for(let i=0;i<hot.length;i++){const h=hot[i];if((h&8)&&!(h&5))yield {x:i%N,z:Math.floor(i/N),water:false,solid:false};}}
+            function spatialWalk(spatial,i,realm){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.walkable(i,realm);const k=spatial[i];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===realm+1));}
+            function spatialRoad(spatial,i){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.road(i);return !!spatial[i]?.road;}
+            function spatialObserve(spatial,i,x,z,water,road,solid,gate,g){
+              const e=packedStores.get(spatial);
+              if(e&&!Object.hasOwn(e.raw,i)){
+                const p=e.p,h=p.hot[i],next=8|(+water)|(+road<<1)|(+solid<<2)|(gate<<4);
+                if(h&8){const c=p.chunk,page=p.pages[Math.floor(z/c)*p.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;p.hot[i]=next;page[j+1]=g.time;return h!==next;}
+                p.put(i,{x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'});return true;
+              }
+              const old=spatial[i],changed=!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate;
+              if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;spatial[i]=old;}
+              else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};
+              return changed;
+            }
+          `;
+          replace('  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial)k.spatial={};return k;}',implementation+'\n'+compat+'\n  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial||!packedStores.has(k.spatial))k.spatial=spatialFacade(k.spatial);return k;}');
+          replace('(!knowledge[z*N+x]||(!knowledge[z*N+x].water&&!knowledge[z*N+x].solid&&(!knowledge[z*N+x].gate||knowledge[z*N+x].gate===(g.realm||0)+1)))','spatialWalk(knowledge,z*N+x,g.realm||0)');
+          replace('!!knowledge[z*N+x]?.road','spatialRoad(knowledge,z*N+x)');
+          replace('    const walk=(x,z)=>knowledge ?', '    const packed=knowledge&&packedStores.get(knowledge),hot=packed&&!Object.keys(packed.raw).length?packed.p.hot:null,realm=(g.realm||0)+1;\n    const walk=(x,z)=>hot ? x>=1&&z>=1&&x<N-1&&z<N-1&&!(hot[z*N+x]&5)&&(!(hot[z*N+x]>>>4)||(hot[z*N+x]>>>4)===realm) : knowledge ?');
+          replace('    const road=(x,z)=>knowledge ?', '    const road=(x,z)=>hot ? !!(hot[z*N+x]&2) : knowledge ?');
+          replace('    for(const c of Object.values(k)){\n      if(c.water||c.solid)continue;', '    const e=packedStores.get(k),hot=e&&!Object.keys(e.raw).length?e.p.hot:null;\n    for(const c of hot?spatialLand(hot):Object.values(k)){\n      if(c.water||c.solid)continue;');
+          replace('x<N&&z<N&&!k[z*N+x])gain++','x<N&&z<N&&(hot?!(hot[z*N+x]&8):!k[z*N+x]))gain++');
+          
+          replace('const k=aiKnowledge(g).spatial[z*N+x];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===(g.realm||0)+1));','return spatialWalk(aiKnowledge(g).spatial,z*N+x,g.realm||0);');
+          replace(`          const old=spatial[i], water=!!g.map.water[i], road=!!g.roadMask[i], solid=!!g.solid[i], gate=g.gate[i];
+                    if(!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate)changed=true;
+                    if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;}
+                    else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};`,`          const water=!!g.map.water[i],road=!!g.roadMask[i],solid=!!g.solid[i],gate=g.gate[i];
+                    if(spatialObserve(spatial,i,x,z,water,road,solid,gate,g))changed=true;`);
+          fs.writeFileSync('l0303/candidate.html',s);
+          HRLX_PATCH
+          cat > l0806/parity.cjs <<'HRLX_PARITY'
+          const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{performance}=require('node:perf_hooks');
+          const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+          function engine(file){
+           const html=fs.readFileSync(file,'utf8'),ctx=vm.createContext({console,performance});
+           for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1]))vm.runInContext(m[1],ctx);
+           return {H:ctx.H,source:hash(html)};
+          }
+          function run(file,seed,seconds,resume){
+           const {H,source}=engine(file),S=H.Sim,records=[];
+           H.Telemetry={enabled:true,record:d=>{const {ms,...v}=d;records.push(v);}};
+           let g=S.create(seed),timing=0;const snaps=[];
+           for(let i=0;i<=seconds*4;i++){
+            if(i%240===0||i===seconds*4){const save=S.serialize(g);snaps.push({time:g.time,save:hash(save)});if(resume&&i===Math.floor(seconds*2)){g=S.deserialize(save);const restored=S.serialize(g);const knowledge=t=>JSON.parse(t).bots.map(b=>b.ai.knowledge);assert.deepEqual(knowledge(restored),knowledge(save),'knowledge changed on restore');snaps.push({time:g.time,restored:hash(restored)});}}
+            if(i<seconds*4){const t=performance.now();S.step(g,.25);timing+=performance.now()-t;}
+           }
+           return {source,seed,resume,seconds,snaps,decisions:records.length,decisionHash:hash(JSON.stringify(records)),timing};
+          }
+          const seconds=+(process.argv[2]||600),seeds=process.argv[3]?[+process.argv[3]]:[17,21,42];
+          for(const seed of seeds)for(const resume of [false,true]){
+           const base=run('l0303/simulation.html',seed,seconds,resume),test=run('l0303/candidate.html',seed,seconds,resume);
+           assert.deepEqual(test.snaps,base.snaps,'state divergence seed='+seed+' resume='+resume);assert.equal(test.decisionHash,base.decisionHash,'decision divergence seed='+seed+' resume='+resume);
+           console.log(JSON.stringify({seed,resume,seconds,checks:base.snaps.length,decisionCount:base.decisions,baselineMs:base.timing,candidateMs:test.timing,decisionHash:base.decisionHash,baselineSource:base.source,candidateSource:test.source,status:'PASS'}));
+          }
+          HRLX_PARITY
+          node l0806/patch.cjs
+          node l0806/parity.cjs 600 ${{ matrix.seed }} | tee l0806-parity.jsonl
+      - if: matrix.seed == 17
+        run: |
+          mkdir -p candidate-check
+          cp l0303/test*.cjs candidate-check/
+          cp l0303/candidate.html candidate-check/simulation.html
+          cd candidate-check
+          for f in test*.cjs; do node "$f" simulation.html; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l0806-parity-${{ matrix.seed }}
+          path: l0806-parity.jsonl
+          if-no-files-found: error
