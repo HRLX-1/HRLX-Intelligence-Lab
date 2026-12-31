@@ -1,0 +1,178 @@
+# L08-09: eliminate redundant geometry in resource observation, no rules changed.
+# L08-08 run 52892222196: 3/3, 72 checks, 720 decisions exact. p50 save reduced
+# by 56%-63% vs packed candidate but still ~33%-35% above original.
+# L08-07 seed42 still running; no production acceptance pending long continuity.
+# Local CPU sample on savefast seed42 t1200: 51.9s elapsed, aiDiscover inclusive
+# 34.6s (66.7%), visible 25.8s, distTo self 24.2s, aiRememberSpatial 6.1s.
+# The optimization precomputes entity rectangle once and skips hypot only where
+# an axis exceeds 14. Exact hypot retained at boundary; no observer rule change.
+# Local seed42 t600: 21772.8 -> 14972.6ms, 240 decisions and 12 save checks exact.
+# 100216 predicate comparisons, hidden-world and slot regressions passed.
+# No game source or raw knowledge artifacts. Candidate HOLD.
+name: L08-09 observation geometry parity
+on:
+  push:
+    paths: ['.github/workflows/l0809-observation-geometry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          set -o pipefail
+          mkdir -p l0806 l0808 l0809
+          cat > l0806/packed.cjs <<'HRLX_L0809_0'
+          class DirectSpatial{
+           constructor(n,chunk=16){if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(chunk)||chunk<1)throw Error("dimensions");this.n=n;this.chunk=chunk;this.cols=Math.ceil(n/chunk);this.hot=new Uint16Array(n*n);this.pages=[];this.pageCount=0;}
+           put(i,v){if(!Number.isInteger(i)||i<0||i>=this.hot.length||v.x!==i%this.n||v.z!==Math.floor(i/this.n)||v.source!=="local_observation"||Object.keys(v).length!==9||!["water","road","solid"].every(k=>typeof v[k]==="boolean")||!Number.isInteger(v.gate)||v.gate<0||v.gate>255||!Number.isFinite(v.height)||!Number.isFinite(v.seenAt))throw Error("invalid spatial record");
+           const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,key=Math.floor(z/c)*this.cols+Math.floor(x/c),j=((z%c)*c+x%c)*2;let page=this.pages[key];if(!page){page=new Float64Array(c*c*2);this.pages[key]=page;this.pageCount++}
+           page[j]=v.height;page[j+1]=v.seenAt;this.hot[i]=8|(+v.water)|(+v.road<<1)|(+v.solid<<2)|(v.gate<<4);
+           }
+           get(i){const h=this.hot[i]||0;if(!(h&8))return undefined;const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,page=this.pages[Math.floor(z/c)*this.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;return {x,z,water:!!(h&1),road:!!(h&2),solid:!!(h&4),gate:h>>>4,height:page[j],seenAt:page[j+1],source:"local_observation"}}
+           walkable(i,realm){const h=this.hot[i]||0,g=h>>>4;return !(h&5)&&(!g||g===realm+1)}
+           road(i){return !!(this.hot[i]&2)}
+           query(i,realm){const h=this.hot[i]||0,g=h>>>4;return ((!(h&5)&&(!g||g===realm+1))?1:0)+(h&2)}
+           export(){const o={};for(let i=0;i<this.hot.length;i++)if(this.hot[i]&8)o[i]=this.get(i);return o}
+           static load(n,o,chunk){const p=new DirectSpatial(n,chunk);for(const [i,v] of Object.entries(o))p.put(+i,v);return p}
+           bytes(){return this.hot.byteLength+this.pageCount*this.chunk*this.chunk*16}
+          }
+          HRLX_L0809_0
+          cat > l0806/patch.cjs <<'HRLX_L0809_1'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const original=fs.readFileSync('l0303/simulation.html','utf8');let s=original;
+          const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor missing/ambiguous: '+a.slice(0,120));s=s.replace(a,b)};
+          const implementation=fs.readFileSync('l0806/packed.cjs','utf8');
+          const compat=`
+            const packedStores=new WeakMap();
+            function cellKey(k){if(typeof k!=='string'||!/^\\d+$/.test(k))return -1;const i=Number(k);return Number.isInteger(i)&&i>=0&&i<N*N&&String(i)===k?i:-1;}
+            function spatialFacade(initial){
+              const p=new DirectSpatial(N,16),raw={};
+              const put=(key,v)=>{const i=cellKey(key);if(i<0){raw[key]=v;return true;}try{p.put(i,v);delete raw[key];}catch{p.hot[i]=0;raw[key]=v;}return true;};
+              const proxy=new Proxy(raw,{
+                get(t,k){const i=cellKey(k);return i>=0&&!Object.prototype.hasOwnProperty.call(t,k)?p.get(i):Reflect.get(t,k);},
+                set(t,k,v){return put(k,v);},
+                deleteProperty(t,k){const i=cellKey(k);if(i>=0)p.hot[i]=0;return Reflect.deleteProperty(t,k);},
+                ownKeys(t){const keys=new Set(Reflect.ownKeys(t));for(let i=0;i<p.hot.length;i++)if(p.hot[i]&8)keys.add(String(i));return [...keys].sort((a,b)=>{const x=cellKey(a),y=cellKey(b);return x<0?y<0?0:1:y<0?-1:x-y;});},
+                getOwnPropertyDescriptor(t,k){const d=Reflect.getOwnPropertyDescriptor(t,k);if(d)return d;const i=cellKey(k);if(i>=0&&(p.hot[i]&8))return {configurable:true,enumerable:true,writable:true,value:p.get(i)};}
+              });
+              for(const [k,v] of Object.entries(initial||{}))put(k,v);
+              packedStores.set(proxy,{p,raw});return proxy;
+            }
+            function* spatialLand(hot){for(let i=0;i<hot.length;i++){const h=hot[i];if((h&8)&&!(h&5))yield {x:i%N,z:Math.floor(i/N),water:false,solid:false};}}
+            function spatialWalk(spatial,i,realm){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.walkable(i,realm);const k=spatial[i];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===realm+1));}
+            function spatialRoad(spatial,i){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.road(i);return !!spatial[i]?.road;}
+            function spatialObserve(spatial,i,x,z,water,road,solid,gate,g){
+              const e=packedStores.get(spatial);
+              if(e&&!Object.hasOwn(e.raw,i)){
+                const p=e.p,h=p.hot[i],next=8|(+water)|(+road<<1)|(+solid<<2)|(gate<<4);
+                if(h&8){const c=p.chunk,page=p.pages[Math.floor(z/c)*p.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;p.hot[i]=next;page[j+1]=g.time;return h!==next;}
+                p.put(i,{x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'});return true;
+              }
+              const old=spatial[i],changed=!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate;
+              if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;spatial[i]=old;}
+              else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};
+              return changed;
+            }
+          `;
+          replace('  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial)k.spatial={};return k;}',implementation+'\n'+compat+'\n  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial||!packedStores.has(k.spatial))k.spatial=spatialFacade(k.spatial);return k;}');
+          replace('(!knowledge[z*N+x]||(!knowledge[z*N+x].water&&!knowledge[z*N+x].solid&&(!knowledge[z*N+x].gate||knowledge[z*N+x].gate===(g.realm||0)+1)))','spatialWalk(knowledge,z*N+x,g.realm||0)');
+          replace('!!knowledge[z*N+x]?.road','spatialRoad(knowledge,z*N+x)');
+          replace('    const walk=(x,z)=>knowledge ?', '    const packed=knowledge&&packedStores.get(knowledge),hot=packed&&!Object.keys(packed.raw).length?packed.p.hot:null,realm=(g.realm||0)+1;\n    const walk=(x,z)=>hot ? x>=1&&z>=1&&x<N-1&&z<N-1&&!(hot[z*N+x]&5)&&(!(hot[z*N+x]>>>4)||(hot[z*N+x]>>>4)===realm) : knowledge ?');
+          replace('    const road=(x,z)=>knowledge ?', '    const road=(x,z)=>hot ? !!(hot[z*N+x]&2) : knowledge ?');
+          replace('    for(const c of Object.values(k)){\n      if(c.water||c.solid)continue;', '    const e=packedStores.get(k),hot=e&&!Object.keys(e.raw).length?e.p.hot:null;\n    for(const c of hot?spatialLand(hot):Object.values(k)){\n      if(c.water||c.solid)continue;');
+          replace('x<N&&z<N&&!k[z*N+x])gain++','x<N&&z<N&&(hot?!(hot[z*N+x]&8):!k[z*N+x]))gain++');
+          
+          replace('const k=aiKnowledge(g).spatial[z*N+x];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===(g.realm||0)+1));','return spatialWalk(aiKnowledge(g).spatial,z*N+x,g.realm||0);');
+          replace(`          const old=spatial[i], water=!!g.map.water[i], road=!!g.roadMask[i], solid=!!g.solid[i], gate=g.gate[i];
+                    if(!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate)changed=true;
+                    if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;}
+                    else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};`,`          const water=!!g.map.water[i],road=!!g.roadMask[i],solid=!!g.solid[i],gate=g.gate[i];
+                    if(spatialObserve(spatial,i,x,z,water,road,solid,gate,g))changed=true;`);
+          fs.writeFileSync('l0303/candidate.html',s);
+          HRLX_L0809_1
+          cat > l0808/patch.cjs <<'HRLX_L0809_2'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          const original=fs.readFileSync('l0303/candidate.html','utf8');let s=original;
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'4b30e9b589fd4b4352f62ae2482746077d8d6718ee82176f06dfcea7c102351c');
+          const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor missing/ambiguous');s=s.replace(a,b)};
+          replace('  function serialize(g) {',`  // Preserve the exact legacy JSON format and bypass Proxy enumeration only for
+            // fully packed, ordinary spatial entries. All fallback fields retain the original path.
+            function aiForSave(ai){
+              const k=ai?.knowledge,e=k&&packedStores.get(k.spatial);
+              if(!e||Reflect.ownKeys(e.raw).length)return ai;
+              return {...ai,knowledge:{...k,spatial:e.p.export()}};
+            }
+            function serialize(g) {`);
+          replace('realm:b.realm,ai:b.ai,name:b.name','realm:b.realm,ai:aiForSave(b.ai),name:b.name');
+          fs.writeFileSync('l0303/savefast.html',s);
+          HRLX_L0809_2
+          cat > l0809/patch.cjs <<'HRLX_L0809_3'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/savefast.html','utf8');
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'5cebbeb69251a05740be47e60254b2b25aee0f5e581c4daad6920a978537f2c0');
+          const a='    const visible=e=>observers.some(o=>distTo(o.x,o.z,e)<=14);';
+          assert.equal(s.split(a).length,2);
+          s=s.replace(a,`    // The observer radius and exact distance predicate are unchanged.
+              // Calculate the entity rectangle once; reject only when a single axis
+              // already exceeds the radius. Exact Math.hypot still decides the boundary.
+              const visible=e=>{
+                const r=rectOf(e);
+                for(const o of observers){
+                  const dx=Math.max(r.x0-o.x,0,o.x-r.x1);
+                  if(dx>14)continue;
+                  const dz=Math.max(r.z0-o.z,0,o.z-r.z1);
+                  if(dz>14)continue;
+                  if(Math.hypot(dx,dz)<=14)return true;
+                }
+                return false;
+              };`);
+          fs.writeFileSync('l0303/visibility.html',s);
+          HRLX_L0809_3
+          cat > l0809/predicate.cjs <<'HRLX_L0809_4'
+          const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+          const old=fs.readFileSync('l0303/savefast.html','utf8'),next=fs.readFileSync('l0303/visibility.html','utf8');
+          const geom=old.match(/  function rectOf\(e\) \{[\s\S]*?\n  \}\n  function distTo\(x, z, e\) \{[\s\S]*?\n  \}/)[0];
+          const a=old.match(/    const visible=e=>observers\.some\(o=>distTo\(o\.x,o\.z,e\)<=14\);/)[0];
+          const b=next.match(/    const visible=e=>\{[\s\S]*?\n    \};/)[0];
+          const make=src=>vm.runInNewContext(geom+'\n(observers)=>{'+src+';return visible;}');
+          const f=make(a),g=make(b);
+          let state=123456789,count=0;const rnd=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+          for(let n=0;n<100000;n++){const e={kind:['node','building',undefined][n%3],x:rnd()*128,z:rnd()*128,size:1+Math.floor(rnd()*10)},observers=Array.from({length:n%9},()=>({x:rnd()*128,z:rnd()*128}));assert.equal(g(observers)(e),f(observers)(e));count++;}
+          for(const kind of ['node','building',undefined])for(const dx of [0,14,14-2**-49,14+2**-49,14.000001,-14])for(const dz of [0,14,14-2**-49,14+2**-49,1e-7,-14]){const e={kind,x:0,z:0,size:4};for(const o of [{x:dx,z:dz},{x:-dx,z:-dz}]){assert.equal(g([o])(e),f([o])(e));count++;}}
+          console.log(JSON.stringify({stage:'L08-09-visibility-predicate',checks:count,status:'PASS'}));
+          HRLX_L0809_4
+          cat > l0809/timing.cjs <<'HRLX_L0809_5'
+          const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{performance}=require('node:perf_hooks');
+          const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
+          function engine(file){const ctx=vm.createContext({console,performance});for(const m of fs.readFileSync(file,'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g))if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1]))vm.runInContext(m[1],ctx);return ctx.H;}
+          const seed=+(process.argv[2]||42),seconds=+(process.argv[3]||600);
+          function run(file){const H=engine(file),S=H.Sim,telemetry=[];H.Telemetry={enabled:true,record:d=>{const {ms,...rest}=d;telemetry.push(rest);}};let g=S.create(seed),stepMs=0,checks=[];for(let i=0;i<=seconds*4;i++){if(i%240===0||i===seconds*4){const s=S.serialize(g);checks.push(hash(s));if(i===seconds*2){g=S.deserialize(s);checks.push(hash(S.serialize(g)));}}if(i<seconds*4){const t=performance.now();S.step(g,.25);stepMs+=performance.now()-t;}}return {stepMs,checks,decisions:telemetry.length,decisionHash:hash(JSON.stringify(telemetry))};}
+          const files=['l0303/savefast.html','l0303/visibility.html'],order=seed===21?[1,0]:[0,1],results=[];for(const i of order)results[i]=run(files[i]);assert.deepEqual(results[1].checks,results[0].checks);assert.equal(results[1].decisionHash,results[0].decisionHash);
+          console.log(JSON.stringify({stage:'L08-09',seed,seconds,checks:results[0].checks.length,decisions:results[0].decisions,decisionHash:results[0].decisionHash,oldStepMs:results[0].stepMs,newStepMs:results[1].stepMs,status:'PASS'}));
+          HRLX_L0809_5
+          node l0806/patch.cjs
+          node l0808/patch.cjs
+          node l0809/patch.cjs
+          node l0809/predicate.cjs | tee l0809-predicate.jsonl
+          node l0809/timing.cjs ${{ matrix.seed }} 600 | tee l0809-results.jsonl
+          mkdir -p l0809/regression
+          cp l0303/test*.cjs l0809/regression/
+          cp l0303/visibility.html l0809/regression/simulation.html
+          (cd l0809/regression && for f in test*.cjs; do node "$f" simulation.html || exit; done)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l0809-metrics-${{ matrix.seed }}
+          path: l0809-*.jsonl
+
