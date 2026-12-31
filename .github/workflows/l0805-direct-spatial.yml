@@ -1,0 +1,144 @@
+# L08-05 independent direct indexed hot/cold representation (HOLD until measured).
+# Prior L08-04 run 52875254931: 18 actual snapshots, 36 comparisons passed, 262144 mixed reads:
+# object 1.273/1.299/1.398 ms; dense Map 3.491/3.769/3.825; chunk Map 4.820/4.262/4.369.
+# Root cause of candidate regression not fully isolated; hypothesis: map + division on each access.
+# Try a flat Uint16 hot field (presence/water/road/solid/gate exactly), with cold float64 height/time
+# in lazily allocated pages. No knowledge deletion, no change to observation or ruler. Existing game and
+# earlier lab stages untouched. Actual lab snapshots + separately labelled synthetic densities through 15723
+# cells. Compare identical combined read checksums, per-process memory deltas and backing bytes.
+# Full field equality, legacy JSON roundtrip, isolation and mutation plus regressions. 
+# No adoption based solely on microbenchmark: next gate actual route/decision/save parity and long sim.
+name: L08-05 direct indexed spatial hot and cold fields
+on:
+  push:
+    paths: ['.github/workflows/l0805-direct-spatial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          set -o pipefail
+          mkdir -p l0805
+          cat > l0805/spatial.cjs <<'HRLX_SPATIAL'
+          class DirectSpatial{
+           constructor(n,chunk=16){if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(chunk)||chunk<1)throw Error("dimensions");this.n=n;this.chunk=chunk;this.cols=Math.ceil(n/chunk);this.hot=new Uint16Array(n*n);this.pages=[];this.pageCount=0;}
+           put(i,v){if(!Number.isInteger(i)||i<0||i>=this.hot.length||v.x!==i%this.n||v.z!==Math.floor(i/this.n)||v.source!=="local_observation"||Object.keys(v).length!==9||!["water","road","solid"].every(k=>typeof v[k]==="boolean")||!Number.isInteger(v.gate)||v.gate<0||v.gate>255||!Number.isFinite(v.height)||!Number.isFinite(v.seenAt))throw Error("invalid spatial record");
+           const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,key=Math.floor(z/c)*this.cols+Math.floor(x/c),j=((z%c)*c+x%c)*2;let page=this.pages[key];if(!page){page=new Float64Array(c*c*2);this.pages[key]=page;this.pageCount++}
+           page[j]=v.height;page[j+1]=v.seenAt;this.hot[i]=8|(+v.water)|(+v.road<<1)|(+v.solid<<2)|(v.gate<<4);
+           }
+           get(i){const h=this.hot[i]||0;if(!(h&8))return undefined;const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,page=this.pages[Math.floor(z/c)*this.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;return {x,z,water:!!(h&1),road:!!(h&2),solid:!!(h&4),gate:h>>>4,height:page[j],seenAt:page[j+1],source:"local_observation"}}
+           walkable(i,realm){const h=this.hot[i]||0,g=h>>>4;return !(h&5)&&(!g||g===realm+1)}
+           road(i){return !!(this.hot[i]&2)}
+           query(i,realm){const h=this.hot[i]||0,g=h>>>4;return ((!(h&5)&&(!g||g===realm+1))?1:0)+(h&2)}
+           export(){const o={};for(let i=0;i<this.hot.length;i++)if(this.hot[i]&8)o[i]=this.get(i);return o}
+           static load(n,o,chunk){const p=new DirectSpatial(n,chunk);for(const [i,v] of Object.entries(o))p.put(+i,v);return p}
+           bytes(){return this.hot.byteLength+this.pageCount*this.chunk*this.chunk*16}
+          }
+          module.exports={SpatialStore:DirectSpatial};
+          HRLX_SPATIAL
+          cat > l0805/check.cjs <<'HRLX_CHECK'
+          const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm'), crypto=require('node:crypto');
+          const {SpatialStore}=require('./spatial.cjs');
+          const html=fs.readFileSync('l0303/simulation.html','utf8');
+          const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
+          for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1])) vm.runInThisContext(m[1]);
+          const S=H.Sim,N=H.Map.N;
+          const compare=(store,reference,realm)=>{
+           assert.deepEqual(store.export(),reference);
+           const loaded=SpatialStore.load(N,JSON.parse(JSON.stringify(store.export())),store.chunk);
+           assert.deepEqual(loaded.export(),reference);
+           for(let i=0;i<N*N;i++){
+             const v=reference[i], can=!v||(!v.water&&!v.solid&&(!v.gate||v.gate===realm+1));
+             assert.equal(store.walkable(i,realm),can);
+             assert.equal(store.road(i),!!v?.road);
+             assert.equal(store.query(i,realm),+can+2*+!!v?.road);
+             assert.deepEqual(store.get(i),v);
+           }
+          };
+          let count=0;
+          const fixtures=[];
+          for(const seed of [17,21,42]){
+           const g=S.create(seed);
+           for(const t of [0,60,600]){
+            while(g.time<t)S.step(g,.25);
+            for(const b of g.bots)S.aiDiscover(b);
+            const refs=g.bots.map(b=>JSON.parse(JSON.stringify(S.aiKnowledge(b).spatial)));
+            for(const chunk of [16,N]){
+             const stores=refs.map(r=>SpatialStore.load(N,r,chunk));
+             for(let j=0;j<refs.length;j++){
+              const ref=refs[j],p=stores[j],other=stores[1-j],otherBefore=other.export();
+              compare(p,ref,g.bots[j].realm);
+              const i=+Object.keys(ref)[0],v=ref[i];
+              p.put(i,{...v,road:!v.road,seenAt:t+.25});
+              assert.deepEqual(other.export(),otherBefore);
+              p.put(i,v);
+              const missing=Array.from({length:N*N},(_,i)=>i).find(i=>!ref[i]);
+              if(missing!==undefined){assert.equal(p.get(missing),undefined);assert.equal(p.walkable(missing,g.bots[j].realm),true);}
+              compare(p,ref,g.bots[j].realm);count++;
+             }
+            }
+            for(let j=0;j<refs.length;j++)fixtures.push({seed,time:t,realm:g.bots[j].realm,spatial:refs[j]});
+           }
+          }
+          for(const num of [686,7459,15723]){
+           const spatial={};for(let j=0;j<num;j++){const i=(j*7919)%(N*N);spatial[i]={x:i%N,z:Math.floor(i/N),water:j%7===0,road:j%11===0,solid:j%5===0,gate:j%256,height:Math.sin(j)*123.456789,seenAt:j*.25,source:'local_observation'};}
+           for(const chunk of [16,N])for(const realm of [1,2,254]){compare(SpatialStore.load(N,spatial,chunk),spatial,realm);count++;}
+           fixtures.push({seed:'synthetic',time:0,realm:1,spatial});
+          }
+          fs.writeFileSync('l0805-fixtures.json',JSON.stringify(fixtures));
+          console.log(JSON.stringify({stage:'L08-05',sourceHash:sha(html),node:process.version,fixtures:fixtures.length,checks:count,allCellsPerPass:N*N,status:'PASS'}));
+          HRLX_CHECK
+          cat > l0805/bench.cjs <<'HRLX_BENCH'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),{spawnSync}=require('node:child_process'),{performance}=require('node:perf_hooks');
+          const {SpatialStore}=require('./spatial.cjs');
+          const gc=()=>{if(!global.gc)throw Error('Use --expose-gc');for(let i=0;i<3;i++)global.gc();};
+          const mem=()=>{const {rss,heapUsed,external,arrayBuffers}=process.memoryUsage();return {rss,heapUsed,external,arrayBuffers};};
+          const delta=(a,b)=>Object.fromEntries(Object.keys(a).map(k=>[k,b[k]-a[k]]));
+          if(process.argv[2]==='worker'){
+           const mode=process.argv[3],N=128;
+           gc();const before=mem();
+           let fixture=JSON.parse(fs.readFileSync(0,'utf8'));
+           const realm=fixture.realm,known=Object.keys(fixture.spatial).length;
+           let store=mode==='object'?fixture.spatial:SpatialStore.load(N,fixture.spatial,mode==='chunk'?16:N);
+           fixture=null;gc();const retained=delta(before,mem());
+           const read=mode==='object'?i=>{const v=store[i];return (!v||(!v.water&&!v.solid&&(!v.gate||v.gate===realm+1))?1:0)+(v?.road?2:0);}:i=>store.query(i,realm);
+           const rounds=[];let checksum=0;
+           for(let k=0;k<12;k++){
+            const t=performance.now();let sum=0;
+            for(let j=0;j<262144;j++)sum+=read((j*7919)&(N*N-1));
+            rounds.push(performance.now()-t);checksum=sum;
+           }
+           const sorted=rounds.slice(3).sort((a,b)=>a-b);
+           console.log(JSON.stringify({mode,known,retained,bufferBytes:mode==='object'?null:store.bytes(),medianMs:sorted[4],maxMs:sorted.at(-1),checksum}));return;
+          }
+          const f=JSON.parse(fs.readFileSync('l0805-fixtures.json','utf8')).map(x=>({...x,count:Object.keys(x.spatial).length})).sort((a,b)=>a.count-b.count);
+          const real=f.filter(x=>x.seed!=='synthetic'),synthetic=f.filter(x=>x.seed==='synthetic');const selected=[real[0],real[Math.floor(real.length/2)],real.at(-1),...synthetic];
+          for(const {seed,time,realm,spatial,count} of selected){
+           const results=[];
+           for(const mode of ['object','dense','chunk']){
+            const c=spawnSync(process.execPath,['--expose-gc',__filename,'worker',mode],{input:JSON.stringify({realm,spatial}),encoding:'utf8',maxBuffer:1024*1024});
+            assert.equal(c.status,0,c.stderr);results.push(JSON.parse(c.stdout));
+           }
+           assert(results.every(x=>x.checksum===results[0].checksum));
+           console.log(JSON.stringify({seed,time,realm,count,results}));
+          }
+          HRLX_BENCH
+          node l0805/check.cjs | tee l0805-check.jsonl
+          node --expose-gc l0805/bench.cjs | tee l0805-benchmark.jsonl
+      - run: cd l0303 && bash run-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: l0805-aggregate-results
+          path: |
+            l0805-check.jsonl
+            l0805-benchmark.jsonl
+          if-no-files-found: error
