@@ -469,7 +469,7 @@ jobs:
           mkdir -p l0824/regression
           cp l0303/test*.cjs l0824/regression/
           cp l0303/combined-site-stone.html l0824/regression/simulation.html
-          (cd l0824/regression; for f in test*.cjs; do node "$f" || exit 1; done)
+          (cd l0824/regression; for f in test*.cjs; do node "$f" simulation.html || exit 1; done)
           node l0824/restore.cjs ${{ matrix.seed }} 3600 | tee l0824-results.jsonl
       - if: always()
         uses: actions/upload-artifact@v4
