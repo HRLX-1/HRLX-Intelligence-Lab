@@ -1,0 +1,384 @@
+# L08-21: experimental known-graph site viability only, NOT adopted.
+# L08-19: 94 eligible builder-time samples (14 mine,80 fish), actual
+# physical work edges present but disconnected by both A* and flood fill.
+# Baseline botSite validates visible legal footprint and >=2 exits, not
+# connectivity from workers. Test only fish/mine; preserve scores/tie
+# order and existing legal constraints. Use own observed spatial knowledge
+# and the same optimistic unknown-cell planning semantics. No physical
+# hidden map input, no teleport, no artificial candidate count cap.
+# Known-graph flood is multi-source, cached only within current site search.
+# Test post-footprint blocking and visible clearable walkable footprint.
+# 30 controlled checks incl hidden physical changes and independent realms.
+# Compare 3600s normal economies, rest vs path stalls, stock/delivery.
+# No rule adoption, no source change to real game.
+name: L08-21 known-graph construction viability experiment
+on:
+  push:
+    paths: ['.github/workflows/l0821-site-access-experiment.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [17,21,42]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: unzip -o HRLX_L03_03_GitHub.zip && node l0304/patch.cjs && node l0304/track.cjs && node l0304/optimize.cjs && node l0304/optimize-path.cjs && node l0304/fix-upgrade.cjs
+      - run: |
+          set -o pipefail
+          mkdir -p l0806 l0808 l0809 l0810 l0811 l0812 l0821
+          cat > l0806/packed.cjs <<'HRLX_L0821_0'
+          class DirectSpatial{
+           constructor(n,chunk=16){if(!Number.isSafeInteger(n)||n<1||!Number.isSafeInteger(chunk)||chunk<1)throw Error("dimensions");this.n=n;this.chunk=chunk;this.cols=Math.ceil(n/chunk);this.hot=new Uint16Array(n*n);this.pages=[];this.pageCount=0;}
+           put(i,v){if(!Number.isInteger(i)||i<0||i>=this.hot.length||v.x!==i%this.n||v.z!==Math.floor(i/this.n)||v.source!=="local_observation"||Object.keys(v).length!==9||!["water","road","solid"].every(k=>typeof v[k]==="boolean")||!Number.isInteger(v.gate)||v.gate<0||v.gate>255||!Number.isFinite(v.height)||!Number.isFinite(v.seenAt))throw Error("invalid spatial record");
+           const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,key=Math.floor(z/c)*this.cols+Math.floor(x/c),j=((z%c)*c+x%c)*2;let page=this.pages[key];if(!page){page=new Float64Array(c*c*2);this.pages[key]=page;this.pageCount++}
+           page[j]=v.height;page[j+1]=v.seenAt;this.hot[i]=8|(+v.water)|(+v.road<<1)|(+v.solid<<2)|(v.gate<<4);
+           }
+           get(i){const h=this.hot[i]||0;if(!(h&8))return undefined;const x=i%this.n,z=Math.floor(i/this.n),c=this.chunk,page=this.pages[Math.floor(z/c)*this.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;return {x,z,water:!!(h&1),road:!!(h&2),solid:!!(h&4),gate:h>>>4,height:page[j],seenAt:page[j+1],source:"local_observation"}}
+           walkable(i,realm){const h=this.hot[i]||0,g=h>>>4;return !(h&5)&&(!g||g===realm+1)}
+           road(i){return !!(this.hot[i]&2)}
+           query(i,realm){const h=this.hot[i]||0,g=h>>>4;return ((!(h&5)&&(!g||g===realm+1))?1:0)+(h&2)}
+           export(){const o={};for(let i=0;i<this.hot.length;i++)if(this.hot[i]&8)o[i]=this.get(i);return o}
+           static load(n,o,chunk){const p=new DirectSpatial(n,chunk);for(const [i,v] of Object.entries(o))p.put(+i,v);return p}
+           bytes(){return this.hot.byteLength+this.pageCount*this.chunk*this.chunk*16}
+          }
+          HRLX_L0821_0
+          cat > l0806/patch.cjs <<'HRLX_L0821_1'
+          const fs=require('node:fs'),assert=require('node:assert/strict');
+          const original=fs.readFileSync('l0303/simulation.html','utf8');let s=original;
+          const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor missing/ambiguous: '+a.slice(0,120));s=s.replace(a,b)};
+          const implementation=fs.readFileSync('l0806/packed.cjs','utf8');
+          const compat=`
+            const packedStores=new WeakMap();
+            function cellKey(k){if(typeof k!=='string'||!/^\\d+$/.test(k))return -1;const i=Number(k);return Number.isInteger(i)&&i>=0&&i<N*N&&String(i)===k?i:-1;}
+            function spatialFacade(initial){
+              const p=new DirectSpatial(N,16),raw={};
+              const put=(key,v)=>{const i=cellKey(key);if(i<0){raw[key]=v;return true;}try{p.put(i,v);delete raw[key];}catch{p.hot[i]=0;raw[key]=v;}return true;};
+              const proxy=new Proxy(raw,{
+                get(t,k){const i=cellKey(k);return i>=0&&!Object.prototype.hasOwnProperty.call(t,k)?p.get(i):Reflect.get(t,k);},
+                set(t,k,v){return put(k,v);},
+                deleteProperty(t,k){const i=cellKey(k);if(i>=0)p.hot[i]=0;return Reflect.deleteProperty(t,k);},
+                ownKeys(t){const keys=new Set(Reflect.ownKeys(t));for(let i=0;i<p.hot.length;i++)if(p.hot[i]&8)keys.add(String(i));return [...keys].sort((a,b)=>{const x=cellKey(a),y=cellKey(b);return x<0?y<0?0:1:y<0?-1:x-y;});},
+                getOwnPropertyDescriptor(t,k){const d=Reflect.getOwnPropertyDescriptor(t,k);if(d)return d;const i=cellKey(k);if(i>=0&&(p.hot[i]&8))return {configurable:true,enumerable:true,writable:true,value:p.get(i)};}
+              });
+              for(const [k,v] of Object.entries(initial||{}))put(k,v);
+              packedStores.set(proxy,{p,raw});return proxy;
+            }
+            function* spatialLand(hot){for(let i=0;i<hot.length;i++){const h=hot[i];if((h&8)&&!(h&5))yield {x:i%N,z:Math.floor(i/N),water:false,solid:false};}}
+            function spatialWalk(spatial,i,realm){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.walkable(i,realm);const k=spatial[i];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===realm+1));}
+            function spatialRoad(spatial,i){const e=packedStores.get(spatial);if(e&&!Object.hasOwn(e.raw,i))return e.p.road(i);return !!spatial[i]?.road;}
+            function spatialObserve(spatial,i,x,z,water,road,solid,gate,g){
+              const e=packedStores.get(spatial);
+              if(e&&!Object.hasOwn(e.raw,i)){
+                const p=e.p,h=p.hot[i],next=8|(+water)|(+road<<1)|(+solid<<2)|(gate<<4);
+                if(h&8){const c=p.chunk,page=p.pages[Math.floor(z/c)*p.cols+Math.floor(x/c)],j=((z%c)*c+x%c)*2;p.hot[i]=next;page[j+1]=g.time;return h!==next;}
+                p.put(i,{x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'});return true;
+              }
+              const old=spatial[i],changed=!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate;
+              if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;spatial[i]=old;}
+              else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};
+              return changed;
+            }
+          `;
+          replace('  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial)k.spatial={};return k;}',implementation+'\n'+compat+'\n  function aiKnowledge(g){const k=g.ai.knowledge||(g.ai.knowledge={resources:{},kingdoms:{}});if(!k.spatial||!packedStores.has(k.spatial))k.spatial=spatialFacade(k.spatial);return k;}');
+          replace('(!knowledge[z*N+x]||(!knowledge[z*N+x].water&&!knowledge[z*N+x].solid&&(!knowledge[z*N+x].gate||knowledge[z*N+x].gate===(g.realm||0)+1)))','spatialWalk(knowledge,z*N+x,g.realm||0)');
+          replace('!!knowledge[z*N+x]?.road','spatialRoad(knowledge,z*N+x)');
+          replace('    const walk=(x,z)=>knowledge ?', '    const packed=knowledge&&packedStores.get(knowledge),hot=packed&&!Object.keys(packed.raw).length?packed.p.hot:null,realm=(g.realm||0)+1;\n    const walk=(x,z)=>hot ? x>=1&&z>=1&&x<N-1&&z<N-1&&!(hot[z*N+x]&5)&&(!(hot[z*N+x]>>>4)||(hot[z*N+x]>>>4)===realm) : knowledge ?');
+          replace('    const road=(x,z)=>knowledge ?', '    const road=(x,z)=>hot ? !!(hot[z*N+x]&2) : knowledge ?');
+          replace('    for(const c of Object.values(k)){\n      if(c.water||c.solid)continue;', '    const e=packedStores.get(k),hot=e&&!Object.keys(e.raw).length?e.p.hot:null;\n    for(const c of hot?spatialLand(hot):Object.values(k)){\n      if(c.water||c.solid)continue;');
+          replace('x<N&&z<N&&!k[z*N+x])gain++','x<N&&z<N&&(hot?!(hot[z*N+x]&8):!k[z*N+x]))gain++');
+          
+          replace('const k=aiKnowledge(g).spatial[z*N+x];return !k||(!k.water&&!k.solid&&(!k.gate||k.gate===(g.realm||0)+1));','return spatialWalk(aiKnowledge(g).spatial,z*N+x,g.realm||0);');
+          replace(`          const old=spatial[i], water=!!g.map.water[i], road=!!g.roadMask[i], solid=!!g.solid[i], gate=g.gate[i];
+                    if(!old||old.water!==water||old.road!==road||old.solid!==solid||old.gate!==gate)changed=true;
+                    if(old){old.seenAt=g.time;old.water=water;old.road=road;old.solid=solid;old.gate=gate;}
+                    else spatial[i]={x,z,water,road,solid,gate,height:M.heightAt(g.map,x+.5,z+.5),seenAt:g.time,source:'local_observation'};`,`          const water=!!g.map.water[i],road=!!g.roadMask[i],solid=!!g.solid[i],gate=g.gate[i];
+                    if(spatialObserve(spatial,i,x,z,water,road,solid,gate,g))changed=true;`);
+          fs.writeFileSync('l0303/candidate.html',s);
+          HRLX_L0821_1
+          cat > l0808/patch.cjs <<'HRLX_L0821_2'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          const original=fs.readFileSync('l0303/candidate.html','utf8');let s=original;
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'4b30e9b589fd4b4352f62ae2482746077d8d6718ee82176f06dfcea7c102351c');
+          const replace=(a,b)=>{assert.equal(s.split(a).length,2,'anchor missing/ambiguous');s=s.replace(a,b)};
+          replace('  function serialize(g) {',`  // Preserve the exact legacy JSON format and bypass Proxy enumeration only for
+            // fully packed, ordinary spatial entries. All fallback fields retain the original path.
+            function aiForSave(ai){
+              const k=ai?.knowledge,e=k&&packedStores.get(k.spatial);
+              if(!e||Reflect.ownKeys(e.raw).length)return ai;
+              return {...ai,knowledge:{...k,spatial:e.p.export()}};
+            }
+            function serialize(g) {`);
+          replace('realm:b.realm,ai:b.ai,name:b.name','realm:b.realm,ai:aiForSave(b.ai),name:b.name');
+          fs.writeFileSync('l0303/savefast.html',s);
+          HRLX_L0821_2
+          cat > l0809/patch.cjs <<'HRLX_L0821_3'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/savefast.html','utf8');
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'5cebbeb69251a05740be47e60254b2b25aee0f5e581c4daad6920a978537f2c0');
+          const a='    const visible=e=>observers.some(o=>distTo(o.x,o.z,e)<=14);';
+          assert.equal(s.split(a).length,2);
+          s=s.replace(a,`    // The observer radius and exact distance predicate are unchanged.
+              // Calculate the entity rectangle once; reject only when a single axis
+              // already exceeds the radius. Exact Math.hypot still decides the boundary.
+              const visible=e=>{
+                const r=rectOf(e);
+                for(const o of observers){
+                  const dx=Math.max(r.x0-o.x,0,o.x-r.x1);
+                  if(dx>14)continue;
+                  const dz=Math.max(r.z0-o.z,0,o.z-r.z1);
+                  if(dz>14)continue;
+                  if(Math.hypot(dx,dz)<=14)return true;
+                }
+                return false;
+              };`);
+          fs.writeFileSync('l0303/visibility.html',s);
+          HRLX_L0821_3
+      - run: |
+          set -o pipefail
+          cat > l0810/patch.cjs <<'HRLX_L0821_4'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/visibility.html','utf8');
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'1c6937744e2cbaa2786a23a3dd5ae0e8d0cc61cf12d6ec0c03c510ae560418bf');
+          const anchor='    const visible=e=>{\n      const r=rectOf(e);';
+          assert.equal(s.split(anchor).length,2);
+          s=s.replace(anchor,`    // Conservative whole-observer envelope, recomputed for this discovery only.
+              // Margin 15 is deliberately broader than the exact 14-unit visibility radius.
+              let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+              for(const o of observers){minX=Math.min(minX,o.x);maxX=Math.max(maxX,o.x);minZ=Math.min(minZ,o.z);maxZ=Math.max(maxZ,o.z);}
+              const visible=e=>{
+                const r=rectOf(e);
+                if(r.x0-maxX>15||minX-r.x1>15||r.z0-maxZ>15||minZ-r.z1>15)return false;`);
+          fs.writeFileSync('l0303/envelope.html',s);
+          HRLX_L0821_4
+          cat > l0811/patch-fill.cjs <<'HRLX_L0821_5'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/envelope.html','utf8');
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'9c7c86305c117324b76b614d37419f1b74c62d84acc86cf941009c9c9eb87e6f');
+          const old=s.match(/  function aiRememberSpatial\(g,observers\)\{[\s\S]*?\n  \}/)[0];
+          const next=`  // Union exact visible row spans into a transient bitmap, not extra knowledge.
+            // sqrt estimates endpoints, checked by the original squared distance predicate.
+            function spatialVisibleMask(observers){
+              const seen=new Uint8Array(N*N);
+              for(const o of observers){
+                const xmin=Math.max(0,Math.ceil(o.x-14-.5)),xmax=Math.min(N-1,Math.floor(o.x+14-.5));
+                const zmin=Math.max(0,Math.ceil(o.z-14-.5)),zmax=Math.min(N-1,Math.floor(o.z+14-.5));
+                for(let z=zmin;z<=zmax;z++){
+                  const dz2=(o.z-z-.5)**2;if(dz2>196)continue;
+                  const rad=Math.sqrt(196-dz2);
+                  let lo=Math.max(xmin,Math.ceil(o.x-.5-rad)-1),hi=Math.min(xmax,Math.floor(o.x-.5+rad)+1);
+                  while(lo<=hi&&(o.x-lo-.5)**2+dz2>196)lo++;
+                  while(lo<=hi&&(o.x-hi-.5)**2+dz2>196)hi--;
+                  if(lo<=hi)seen.fill(1,z*N+lo,z*N+hi+1);
+                }
+              }
+              return seen;
+            }
+            function aiRememberSpatial(g,observers){
+              const memory=aiKnowledge(g),spatial=memory.spatial,seen=spatialVisibleMask(observers);let changed=false,count=0;
+              for(let i=0;i<seen.length;i++)if(seen[i]){
+                const x=i%N,z=Math.floor(i/N),water=!!g.map.water[i],road=!!g.roadMask[i],solid=!!g.solid[i],gate=g.gate[i];
+                if(spatialObserve(spatial,i,x,z,water,road,solid,gate,g))changed=true;count++;
+              }
+              if(changed)memory.routeRevision=(memory.routeRevision||0)+1;
+              return count;
+            }`;
+          assert.equal(s.split(old).length,2);s=s.replace(old,next);fs.writeFileSync('l0303/observed-fill.html',s);
+          HRLX_L0821_5
+          cat > l0812/patch.cjs <<'HRLX_L0821_6'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/observed-fill.html','utf8');
+          assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'4694853feb9e2b2ec2de93e77223fee2058ff6afaecb951933b294789065e7b4');
+          const a="  const workerStats=g=>g.legacy?{hp:40,speed:2.3,carry:10,eff:1}:({hp:[40,40,45,50,60][stage(g)],speed:[1.5,1.5,1.6,1.7,1.8][stage(g)],carry:[10,10,12,15,18][stage(g)],eff:[1,1,1.15,1.3,1.5][stage(g)]});";
+          const b=`  // Fresh stats per call, but stage is pure and identical for all four fields.
+            const workerStats=g=>{
+              if(g.legacy)return {hp:40,speed:2.3,carry:10,eff:1};
+              const st=stage(g);
+              return {hp:[40,40,45,50,60][st],speed:[1.5,1.5,1.6,1.7,1.8][st],carry:[10,10,12,15,18][st],eff:[1,1,1.15,1.3,1.5][st]};
+            };`;
+          assert.equal(s.split(a).length,2);s=s.replace(a,b);fs.writeFileSync('l0303/workerstats.html',s);
+          HRLX_L0821_6
+          cat > l0821/patch.cjs <<'HRLX_L0821_7'
+          const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+          let s=fs.readFileSync('l0303/workerstats.html','utf8');assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'77b84790b8133555d315dcf3c92a7ee882aafc80bc0399d6904fd83cc4ac6f4e');
+          function replace(a,b){assert.equal(s.split(a).length,2,'anchor');s=s.replace(a,b);}
+          replace('  function botSite(g,c,type){',`  // EXPERIMENT ONLY: validate proposed fish/mine work-edge connectivity
+            // from the realm's own workers on the existing known planning graph.
+            // Unknown cells retain the same optimistic planning behavior. No world
+            // reads, no extra vision, no limits on candidates and no forced outcome.
+            function knownSiteGraph(g){
+              const spatial=aiKnowledge(g).spatial,packed=packedStores.get(spatial),hot=packed&&!Object.keys(packed.raw).length?packed.p.hot:null,realm=(g.realm||0)+1;
+              const walk=(px,pz)=>{
+                if(px<1||pz<1||px>=N-1||pz>=N-1)return false;
+                const id=pz*N+px;if(hot){const h=hot[id];return !(h&5)&&(!(h>>>4)||(h>>>4)===realm);}
+                return spatialWalk(spatial,id,g.realm||0);
+              };
+              const starts=[];
+              for(const u of g.units)if(own(g,u)&&u.type==='villager'&&u.hp>0&&!u.trip){
+                const px=Math.floor(u.x),pz=Math.floor(u.z);if(px>=0&&pz>=0&&px<N&&pz<N)starts.push(pz*N+px);
+              }
+              const flood=(valid,target=null)=>{
+                const seen=new Uint8Array(N*N),q=[];for(const k of starts)if(!seen[k]){seen[k]=1;q.push(k);}
+                for(let i=0;i<q.length;i++){
+                  const k=q[i];if(target?.has(k))return true;
+                  const px=k%N,pz=Math.floor(k/N);
+                  for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]){
+                    const nx=px+dx,nz=pz+dz,id=nz*N+nx;if(seen[id]||!valid(nx,nz)||dx&&dz&&(!valid(px+dx,pz)||!valid(px,pz+dz)))continue;
+                    seen[id]=1;q.push(id);
+                  }
+                }return target?false:seen;
+              };
+              return {spatial,realm,walk,flood,reached:flood(walk)};
+            }
+            function knownSiteAccess(g,type,x,z,size,graph=knownSiteGraph(g)){
+              const {spatial,realm,walk,flood,reached}=graph,walkable=!!BUILDINGS[type].walk;
+              const inside=(px,pz)=>px>=x&&px<x+size&&pz>=z&&pz<z+size;
+              const after=(px,pz)=>{
+                if(px<1||pz<1||px>=N-1||pz>=N-1)return false;
+                if(!inside(px,pz))return walk(px,pz);
+                if(!walkable)return false;
+                const v=spatial[pz*N+px];return !v||(!v.water&&(!v.gate||v.gate===realm));
+              };
+              const target=new Set();
+              for(let i=0;i<size;i++)for(const [px,pz] of [[x+i,z-1],[x+i,z+size],[x-1,z+i],[x+size,z+i]])if(after(px,pz))target.add(pz*N+px);
+              if(!target.size)return false;
+              const baseReach=[...target].some(i=>reached[i]);
+              // No new traversable cells for solid structures, so disconnected before
+              // placement is disconnected afterwards. Walkable clear footprints
+              // preserve connectivity; unknown cells still treated like existing paths.
+              if(!walkable&&!baseReach)return false;
+              if(walkable){let differs=false;for(let pz=z;pz<z+size;pz++)for(let px=x;px<x+size;px++)if(walk(px,pz)!==after(px,pz))differs=true;if(!differs)return baseReach;}
+              return flood(after,target);
+            }
+            function botSite(g,c,type){`);
+          replace('    const observers=aiObservers(g), seen=new Set();let best=null;','    const observers=aiObservers(g), seen=new Set(), requireAccess=type===\'fish\'||type===\'mine\', ranked=[];let best=null;');
+          replace('      if(!best||score>best.score)best={x,z,score};\n    }\n    return best;\n  }\n  // Connect completed buildings',`      if(requireAccess)ranked.push({x,z,score});
+                if(!best||score>best.score)best={x,z,score};
+              }
+              if(!requireAccess)return best;
+              ranked.sort((a,b)=>b.score-a.score); // stable ties preserve original traversal
+              if(!ranked.length)return null;
+              const graph=knownSiteGraph(g);
+              return ranked.find(p=>knownSiteAccess(g,type,p.x,p.z,size,graph))||null;
+            }
+            // Connect completed buildings`);
+          fs.writeFileSync('l0303/site-access.html',s);
+          HRLX_L0821_7
+      - run: |
+          set -o pipefail
+          cat > l0821/controlled.cjs <<'HRLX_L0821_8'
+          const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{performance}=require('node:perf_hooks');
+          let html=fs.readFileSync('l0303/site-access.html','utf8').replace('  H.Sim = {','  H.Sim = {knownSiteAccess,');
+          for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1]))vm.runInThisContext(m[1]);
+          const S=H.Sim,N=H.Map.N;let checks=0;
+          for(const seed of [17,21,42]){
+           const g=S.create(seed),b=g.bots[0],u=b.units.find(u=>u.type==='villager'),other=g.bots[1];
+           b.units=[u];u.x=10.5;u.z=50.5;u.hp=40;u.trip=null;
+           const k=S.aiKnowledge(b).spatial,entry=(x,z,solid)=>({x,z,solid,water:false,road:false,gate:0,height:0,seenAt:0,source:'local_observation'});
+           for(let z=1;z<N-1;z++)k[z*N+64]=entry(64,z,true);
+           for(const t of ['fish','mine']){
+             assert.equal(S.knownSiteAccess(b,t,80,50,2),false);checks++;
+             // Change only hidden physical game data: decision stays knowledge-only.
+             g.solid[50*N+64]^=1;g.map.water[50*N+64]^=1;
+             assert.equal(S.knownSiteAccess(b,t,80,50,2),false);checks++;
+             k[50*N+64]=entry(64,50,false);
+             assert.equal(S.knownSiteAccess(b,t,80,50,2),true);checks++;
+             k[50*N+64]=entry(64,50,true);
+             assert.equal(S.knownSiteAccess(b,t,20,50,2),true);checks++;
+             assert.equal(S.aiKnowledge(other).spatial[50*N+64],undefined);checks++;
+           }
+          }
+          console.log(JSON.stringify({stage:'L08-21-controlled',checks,status:'PASS',note:'synthetic known-graph fixtures, not proof of actual travel or outcome'}));
+          HRLX_L0821_8
+          cat > l0821/audit.cjs <<'HRLX_L0821_9'
+          const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{performance}=require('node:perf_hooks');
+          const file=process.argv[4]||'l0303/site-access.html';let html=fs.readFileSync(file,'utf8'),sha=s=>crypto.createHash('sha256').update(s).digest('hex');const source=sha(html);
+          assert(['77b84790b8133555d315dcf3c92a7ee882aafc80bc0399d6904fd83cc4ac6f4e','56ea81fd6c04892dc8711767fe927771979508aa82fad072b7d9e297671801d9'].includes(source));
+          html=html.replace('  H.Sim = {','  H.Sim = {buildWorkSlot,');
+          for(const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g))if(/deterministic island generation|game rules\. Plain serialisable/.test(m[1]))vm.runInThisContext(m[1]);
+          const S=H.Sim,seed=+(process.argv[2]||42),seconds=+(process.argv[3]||7200),g=S.create(seed);
+          const prev=new Map(),sum={samples:0,stalledSamples:0,checks:0,categories:{},byType:{},laterOneSecond:{},laterThirtySeconds:{}},pending=[];
+          const add=(o,k)=>o[k]=(o[k]||0)+1;
+          function audit(b,target){
+           const workers=b.units.filter(u=>u.type==='villager'&&!u.enemy&&u.job==='build');
+           const awake=workers.filter(u=>!u.resting&&!u.hold&&!u.trip);
+           const active=awake.filter(u=>S.gatherTask(u)?.t==='build'&&S.gatherTask(u)?.id===target.id);
+           const eligible=awake.filter(u=>!u.task&&u.carry<=.001);
+           const counts={workers:workers.length,awake:awake.length,active:active.length,eligible:eligible.length,carrying:awake.filter(u=>u.carry>.001).length,returning:awake.filter(u=>u.task?.t==='return').length};
+           if(!workers.length)return {reason:'no_build_job',...counts};
+           if(!awake.length||S.dayPhase(b.time)>=.70&&!b.nightWork)return {reason:'rest_or_schedule',...counts};
+           if(active.length){
+             const activeNow=active.filter(u=>u.task?.t==='build'&&u.task.id===target.id);
+             if(activeNow.some(u=>u.working))return {reason:'active_work_at_sample',...counts};
+             if(activeNow.length){
+              const legal=activeNow.filter(u=>{const p=u.task.slot;return p&&S.passable(b,Math.floor(p.x),Math.floor(p.z),u);});
+              if(!legal.length)return {reason:'assigned_physical_slot_invalid',...counts};
+              const arrived=legal.filter(u=>Math.hypot(u.x-u.task.slot.x,u.z-u.task.slot.z)<=.25);
+              if(arrived.length)return {reason:'assigned_at_slot_not_working',...counts};
+              return {reason:'assigned_in_transit_or_stuck',...counts,stuck:legal.filter(u=>u.stuck>2).length};
+             }
+           }
+           if(!eligible.length)return {reason:'workers_busy_or_carrying',...counts};
+           let legal=0,knownSlots=0,physical=0;
+           for(const u of eligible){
+             const slot=S.buildWorkSlot(b,target,u);if(slot){legal++;
+               const r={x0:slot.x,x1:slot.x,z0:slot.z,z1:slot.z},path=S.findPath(b,u.x,u.z,r,.25,u),end=path.at(-1)||u;
+               if(Math.hypot(end.x-slot.x,end.z-slot.z)<.4)physical++;
+             }
+             if(S.buildingWorkCells(b,target,u).length)knownSlots++;
+           }
+           return {reason:legal?'eligible_known_plan':knownSlots?'known_slots_but_unavailable_or_no_path':'no_known_work_cells',...counts,legal,physical,knownSlots};
+          }
+          for(let i=0;i<=seconds*4;i++){
+           if(i%120===0){
+             const before=sha(S.serialize(g));sum.checks++;
+             for(const b of g.bots){for(const p of b.ai.memory?.pending||[]){
+              const target=g.byId.get(p.id);if(!target||target.ruin||target.progress>=1)continue;
+              const key=b.realm+':'+target.id,last=prev.get(key);prev.set(key,{progress:target.progress,time:g.time});sum.samples++;
+              if(!last||last.time!==g.time-30||g.time-p.at<120||target.progress>last.progress+1e-6)continue;
+              const a=audit(b,target);sum.stalledSamples++;add(sum.categories,a.reason);add(sum.byType,p.type+':'+a.reason);
+              pending.push({at:i+4,delay:1,realm:b.realm,id:target.id,progress:target.progress,reason:a.reason},{at:i+120,delay:30,realm:b.realm,id:target.id,progress:target.progress,reason:a.reason});
+              console.log(JSON.stringify({stage:'L08-21-build-sample',seed,time:g.time,realm:b.realm,type:p.type,age:g.time-p.at,progress:target.progress,goal:b.ai.goal?.id||null,...a}));
+             }}
+             assert.equal(sha(S.serialize(g)),before,'audit changed save');
+           }
+           if(i<seconds*4)S.step(g,.25);
+           for(let j=pending.length-1;j>=0;j--)if(pending[j].at<=i+1){const p=pending[j],target=g.byId.get(p.id);const realm=g.bots.find(b=>b.realm===p.realm);
+          const assigned=realm?.units.some(u=>!u.resting&&S.gatherTask(u)?.t==='build'&&S.gatherTask(u)?.id===p.id);
+          const result=!target||target.ruin?'removed':target.progress>p.progress+1e-6?'progress':assigned?'assigned_not_yet_progressing':'no_active_assignment';
+          add(p.delay===1?sum.laterOneSecond:sum.laterThirtySeconds,p.reason+':'+result);pending.splice(j,1);}
+          }
+          console.log(JSON.stringify({stage:'L08-21-build-audit',seed,source,seconds,...sum,realms:g.bots.map(b=>({realm:b.realm,stage:S.stage(b),resources:{...b.res},delivered:{...b.delivered},buildings:b.buildings.length,unfinished:b.buildings.filter(x=>x.progress<1&&!x.ruin).length,fish:b.buildings.filter(x=>x.type==='fish'&&x.progress>=1&&!x.ruin).length,goal:b.ai.goal?.id||null,evidence:b.ai.memory?.stats||{}})),status:'MEASURED'}));
+          HRLX_L0821_9
+      - run: |
+          set -o pipefail
+          node l0806/patch.cjs
+          node l0808/patch.cjs
+          node l0809/patch.cjs
+          node l0810/patch.cjs
+          node l0811/patch-fill.cjs
+          node l0812/patch.cjs
+          node l0821/patch.cjs
+          node l0821/controlled.cjs
+          mkdir -p l0821/regression
+          cp l0303/test*.cjs l0821/regression/
+          cp l0303/site-access.html l0821/regression/simulation.html
+          (cd l0821/regression && for f in test*.cjs; do node "$f" simulation.html || exit; done)
+          seed=${{ matrix.seed }}
+          node l0821/audit.cjs "$seed" 3600 l0303/workerstats.html | tee l0821-base.jsonl
+          node l0821/audit.cjs "$seed" 3600 l0303/site-access.html | tee l0821-candidate.jsonl
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l0821-${{ matrix.seed }}
+          path: l0821-*.jsonl
+          if-no-files-found: warn
+
