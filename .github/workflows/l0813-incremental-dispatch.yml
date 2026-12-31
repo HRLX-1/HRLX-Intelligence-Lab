@@ -1,3 +1,4 @@
+# Initial run 52894491222: GitHub rejected run expression >21000 chars (D: CI configuration); split steps only.
 # L08-13: incremental task-load accounting within one economy dispatch only.
 # L08-12 run 52894048648: -12%-15% step, 720 decisions/36 save checks exact.
 # CPU trace seed42 t1200: economyTick 2.563s/13.62s, chooseFarm 1.71s.
@@ -201,6 +202,8 @@ jobs:
             };`;
           assert.equal(s.split(a).length,2);s=s.replace(a,b);fs.writeFileSync('l0303/workerstats.html',s);
           HRLX_L0813_6
+      - run: |
+          set -o pipefail
           cat > l0813/patch.cjs <<'HRLX_L0813_7'
           const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
           let s=fs.readFileSync('l0303/workerstats.html','utf8');assert.equal(crypto.createHash('sha256').update(s).digest('hex'),'77b84790b8133555d315dcf3c92a7ee882aafc80bc0399d6904fd83cc4ac6f4e');
